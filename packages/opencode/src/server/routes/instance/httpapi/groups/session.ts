@@ -70,6 +70,30 @@ export const SummarizePayload = Schema.Struct({
 export const PromptPayload = Schema.Struct(Struct.omit(SessionPrompt.PromptInput.fields, ["sessionID"]))
 export const CommandPayload = Schema.Struct(Struct.omit(SessionPrompt.CommandInput.fields, ["sessionID"]))
 export const ShellPayload = Schema.Struct(Struct.omit(SessionPrompt.ShellInput.fields, ["sessionID"]))
+export const AgentMessagePayload = Schema.Struct({
+  from: Schema.String,
+  agent: Schema.String,
+  text: Schema.String,
+  urgent: Schema.optional(Schema.Boolean),
+  replyTo: Schema.optional(Schema.String),
+})
+export const AgentDeliveryInfo = Schema.Struct({
+  target: Schema.String,
+  delivery: Schema.Literals(["delivered", "queued"]),
+})
+export const AgentRegistryQuery = Schema.Struct({
+  ...WorkspaceRoutingQueryFields,
+  agent: Schema.optional(Schema.String),
+  status: Schema.optional(Schema.Literals(["busy", "idle", "retry"])),
+})
+export const AgentRegistryEntry = Schema.Struct({
+  sessionID: Schema.String,
+  agent: Schema.String,
+  directory: Schema.optional(Schema.String),
+  title: Schema.optional(Schema.String),
+  status: Schema.Literals(["busy", "idle", "retry"]),
+  lastActive: Schema.Number,
+})
 export const RevertPayload = Schema.Struct(Struct.omit(SessionRevert.RevertInput.fields, ["sessionID"]))
 export const PermissionResponsePayload = Schema.Struct({
   response: PermissionV1.Reply,
@@ -94,6 +118,8 @@ export const SessionPaths = {
   summarize: `${root}/:sessionID/summarize`,
   prompt: `${root}/:sessionID/message`,
   promptAsync: `${root}/:sessionID/prompt_async`,
+  agentMessage: `${root}/:sessionID/agent-message`,
+  agents: `${root}/agents`,
   command: `${root}/:sessionID/command`,
   shell: `${root}/:sessionID/shell`,
   revert: `${root}/:sessionID/revert`,
@@ -127,6 +153,16 @@ export const SessionApi = HttpApi.make("session")
             identifier: "session.status",
             summary: "Get session status",
             description: "Retrieve the current status of all sessions, including active, idle, and completed states.",
+          }),
+        ),
+        HttpApiEndpoint.get("agents", SessionPaths.agents, {
+          query: AgentRegistryQuery,
+          success: described(Schema.Array(AgentRegistryEntry), "Registered agent sessions"),
+        }).annotateMerge(
+          OpenApi.annotations({
+            identifier: "session.agents",
+            summary: "List registered agent sessions",
+            description: "Live registry of agent sessions available for agent-to-agent messaging.",
           }),
         ),
         HttpApiEndpoint.get("get", SessionPaths.get, {
@@ -338,6 +374,19 @@ export const SessionApi = HttpApi.make("session")
             summary: "Send async message",
             description:
               "Create and send a new message to a session asynchronously, starting the session if needed and returning immediately.",
+          }),
+        ),
+        HttpApiEndpoint.post("agentMessage", SessionPaths.agentMessage, {
+          params: { sessionID: SessionID },
+          query: WorkspaceRoutingQuery,
+          payload: AgentMessagePayload,
+          success: described(AgentDeliveryInfo, "Agent message delivery result"),
+          error: [HttpApiError.BadRequest, ApiNotFoundError],
+        }).annotateMerge(
+          OpenApi.annotations({
+            identifier: "session.agentMessage",
+            summary: "Send an agent message",
+            description: "Deliver an agent-to-agent message into a session's transcript and processing queue.",
           }),
         ),
         HttpApiEndpoint.post("command", SessionPaths.command, {
