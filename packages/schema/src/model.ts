@@ -140,6 +140,22 @@ export const Variant = Schema.Struct({
 }).annotate({ identifier: "Model.Variant" })
 
 /**
+ * How clients present reasoning effort when the provider publishes its own scale instead of a fixed set of names.
+ * A model may advertise named values, an integer range, or both.
+ */
+export interface Effort extends Schema.Schema.Type<typeof Effort> {}
+export const Effort = Schema.Struct({
+  /** Named efforts, in display order. */
+  values: Schema.Array(Schema.String).pipe(optional),
+  /** Contiguous integer effort range accepted by the provider. */
+  integer: Schema.Struct({ min: Schema.Int, max: Schema.Int }).pipe(optional),
+  /** Variant id used when the user has not chosen one. */
+  default: Schema.String.pipe(optional),
+  /** Named values that stand for an integer in the range, such as `medium: 62`. */
+  aliases: Schema.Record(Schema.String, Schema.Int).pipe(optional),
+}).annotate({ identifier: "Model.Effort" })
+
+/**
  * Set on a model that is another model served faster or slower, such as "gpt-5.5-fast" for "gpt-5.5". Clients offer
  * it as a speed of that model instead of listing it.
  */
@@ -180,6 +196,8 @@ export const Info = Schema.Struct({
   ...Overlays,
   capabilities: Capabilities,
   variants: Schema.Array(Variant),
+  /** Present when the provider advertises its own reasoning effort scale. */
+  effort: Effort.pipe(optional),
   /** Experimental: may change without compatibility guarantees. */
   experimental: Schema.Struct({ speed: Speed.pipe(optional), promotion: Promotion.pipe(optional) }).pipe(optional),
   time: Schema.Struct({

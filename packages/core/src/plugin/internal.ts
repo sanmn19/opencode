@@ -132,6 +132,7 @@ import { DynamicProviderPlugin } from "./provider/dynamic.js"
 import { OpencodePlugin } from "./provider/opencode.js"
 import { WebSearchPlugins } from "./websearch/index.js"
 import { SkillPlugin } from "./skill.js"
+import { SwitcherEffortPlugin } from "./effort.js"
 import { McpSkillPlugin } from "./mcp-skill.js"
 import { VcsHgPlugin } from "./vcs/hg.js"
 import { ToolInputRepairPlugin } from "./tool-input-repair.js"
@@ -297,6 +298,7 @@ const post = [
   McpSkillPlugin.Plugin,
   ConfigIdentityPlugin.Plugin,
   ConfigProviderPlugin.Plugin,
+  SwitcherEffortPlugin.Plugin,
   // Run the dynamic npm SDK loader after SDK, instance, and external plugins register their `sdk` hooks.
   DynamicProviderPlugin,
   ConfigObservers.websearch,
