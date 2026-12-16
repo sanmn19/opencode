@@ -43,6 +43,31 @@ import { FileDiff } from "@opencode/schema/file-diff"
 import { Form } from "@opencode/schema/form"
 import { PublicSessionMessage } from "./message.js"
 
+export const AgentRegistryQuery = Schema.Struct({
+  agent: Schema.optionalKey(Schema.String),
+  directory: Schema.optionalKey(Schema.String),
+  status: Schema.optionalKey(Schema.Literals(["busy", "idle"])),
+})
+export const AgentRegistryEntry = Schema.Struct({
+  sessionID: Session.ID,
+  agent: Agent.ID,
+  directory: Schema.String,
+  title: Schema.optionalKey(Schema.String),
+  status: Schema.Literals(["busy", "idle"]),
+  lastActive: Schema.Number,
+})
+export const AgentMessagePayload = Schema.Struct({
+  from: Session.ID,
+  agent: Agent.ID,
+  text: Schema.String,
+  urgent: Schema.optionalKey(Schema.Boolean),
+  replyTo: Schema.optionalKey(SessionMessage.ID),
+})
+export const AgentDelivery = Schema.Struct({
+  target: Session.ID,
+  delivery: Schema.Literals(["delivered", "queued"]),
+})
+
 const SessionActive = Schema.Struct({
   type: Schema.Literal("running"),
 }).annotate({ identifier: "SessionActive" })
@@ -329,6 +354,34 @@ export const makeSessionGroup = <I extends HttpApiMiddleware.AnyId, S, FormI ext
           description: "Change the agent the session uses from its next model call on.",
         }),
       ),
+    )
+    .add(
+      HttpApiEndpoint.get("session.agents", "/api/session/agents", {
+        query: AgentRegistryQuery,
+        success: Schema.Struct({ data: Schema.Array(AgentRegistryEntry) }),
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "session.agents",
+          summary: "List agent sessions",
+          description: "Live registry of sessions available for agent-to-agent messaging.",
+        }),
+      ),
+    )
+    .add(
+      HttpApiEndpoint.post("session.agentMessage", "/api/session/:sessionID/agent-message", {
+        params: { sessionID: Session.ID },
+        payload: AgentMessagePayload,
+        success: Schema.Struct({ data: AgentDelivery }),
+        error: [SessionNotFoundError, InvalidRequestError],
+      })
+        .middleware(sessionLocationMiddleware)
+        .annotateMerge(
+          OpenApi.annotations({
+            identifier: "session.agentMessage",
+            summary: "Send an agent message",
+            description: "Deliver an agent-to-agent message into a session's transcript and processing queue.",
+          }),
+        ),
     )
     .add(
       HttpApiEndpoint.post("session.switchModel", "/api/session/:sessionID/model", {

@@ -7,6 +7,7 @@ import { Location } from "@opencode/core/location"
 import { LocationServiceMap } from "@opencode/core/location-service-map"
 import { Global } from "@opencode/util/global"
 import { SessionContextUsage } from "@opencode/core/session/context-usage"
+import { AgentMail } from "@opencode/core/agent-mail"
 import { SessionStats } from "@opencode/core/session/stats"
 import { SessionTitle } from "@opencode/core/session/title"
 import { SessionTransfer } from "@opencode/core/session/transfer"
@@ -281,6 +282,53 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
             .switchAgent({ sessionID: ctx.params.sessionID, agent: ctx.payload.agent })
             .pipe(Effect.catchTag("Session.NotFoundError", missingSession))
           return HttpApiSchema.NoContent.make()
+        }),
+      )
+      .handle(
+        "session.agents",
+        Effect.fn(function* (ctx) {
+          return {
+            data: yield* AgentMail.lookup(session, {
+              agent: ctx.query.agent,
+              directory: ctx.query.directory,
+              status: ctx.query.status,
+            }),
+          }
+        }),
+      )
+      .handle(
+        "session.agentMessage",
+        Effect.fn(function* (ctx) {
+          yield* session
+            .get(ctx.payload.from)
+            .pipe(
+              Effect.catchTag("Session.NotFoundError", () =>
+                Effect.fail(new InvalidRequestError({ message: `Sender session not found: ${ctx.payload.from}` })),
+              ),
+            )
+          const data = yield* AgentMail
+            .send(session, {
+              to: ctx.params.sessionID,
+              text: ctx.payload.text,
+              urgent: ctx.payload.urgent,
+              replyTo: ctx.payload.replyTo,
+              sender: { sessionID: ctx.payload.from, agent: ctx.payload.agent },
+            })
+            .pipe(
+              Effect.catchTag("AgentMail.UnknownTarget", (error) =>
+                Effect.fail(new InvalidRequestError({ message: error.message })),
+              ),
+              Effect.catchTag("AgentMail.SelfSend", (error) =>
+                Effect.fail(new InvalidRequestError({ message: error.message })),
+              ),
+              Effect.catchTag("AgentMail.TooLarge", (error) =>
+                Effect.fail(new InvalidRequestError({ message: error.message })),
+              ),
+              Effect.catchTag("AgentMail.RateLimited", (error) =>
+                Effect.fail(new InvalidRequestError({ message: error.message })),
+              ),
+            )
+          return { data }
         }),
       )
       .handle(

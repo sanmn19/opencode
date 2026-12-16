@@ -31,6 +31,10 @@ import type {
   SessionForkOutput,
   SessionSwitchAgentInput,
   SessionSwitchAgentOutput,
+  SessionAgentsInput,
+  SessionAgentsOutput,
+  SessionAgentMessageInput,
+  SessionAgentMessageOutput,
   SessionSwitchModelInput,
   SessionSwitchModelOutput,
   SessionUpdateInput,
@@ -787,6 +791,36 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
+      agents: (input?: SessionAgentsInput, requestOptions?: RequestOptions) =>
+        request<{ readonly data: SessionAgentsOutput }>(
+          {
+            method: "GET",
+            path: `/api/session/agents`,
+            query: { agent: input?.["agent"], directory: input?.["directory"], status: input?.["status"] },
+            successStatus: 200,
+            declaredStatuses: [400, 401],
+            empty: false,
+          },
+          requestOptions,
+        ).then((value) => value.data),
+      agentMessage: (input: SessionAgentMessageInput, requestOptions?: RequestOptions) =>
+        request<{ readonly data: SessionAgentMessageOutput }>(
+          {
+            method: "POST",
+            path: `/api/session/${encodeURIComponent(input.sessionID)}/agent-message`,
+            body: {
+              from: input["from"],
+              agent: input["agent"],
+              text: input["text"],
+              urgent: input["urgent"],
+              replyTo: input["replyTo"],
+            },
+            successStatus: 200,
+            declaredStatuses: [400, 401, 404],
+            empty: false,
+          },
+          requestOptions,
+        ).then((value) => value.data),
       switchModel: (input: SessionSwitchModelInput, requestOptions?: RequestOptions) =>
         request<SessionSwitchModelOutput>(
           {
