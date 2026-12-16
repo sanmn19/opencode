@@ -189,6 +189,34 @@ export type SessionSwitchAgentOperation<E = never> = (
   input: SessionSwitchAgentInput,
 ) => Effect.Effect<SessionSwitchAgentOutput, E>
 
+export type SessionAgentsInput = {
+  readonly agent?: string
+  readonly directory?: string
+  readonly status?: "busy" | "idle"
+}
+export type SessionAgentsOutput = ReadonlyArray<{
+  readonly sessionID: Session.ID
+  readonly agent: Agent.ID
+  readonly directory: string
+  readonly title?: string
+  readonly status: "busy" | "idle"
+  readonly lastActive: number
+}>
+export type SessionAgentsOperation<E = never> = (input?: SessionAgentsInput) => Effect.Effect<SessionAgentsOutput, E>
+
+export type SessionAgentMessageInput = {
+  readonly sessionID: Session.ID
+  readonly from: Session.ID
+  readonly agent: Agent.ID
+  readonly text: string
+  readonly urgent?: boolean
+  readonly replyTo?: SessionMessage.ID
+}
+export type SessionAgentMessageOutput = { readonly target: Session.ID; readonly delivery: "delivered" | "queued" }
+export type SessionAgentMessageOperation<E = never> = (
+  input: SessionAgentMessageInput,
+) => Effect.Effect<SessionAgentMessageOutput, E>
+
 export type SessionSwitchModelInput = { readonly sessionID: Session.ID; readonly model: Model.Ref }
 export type SessionSwitchModelOutput = void
 export type SessionSwitchModelOperation<E = never> = (
@@ -427,6 +455,8 @@ export interface SessionApi<E = never> {
   readonly remove: SessionRemoveOperation<E>
   readonly fork: SessionForkOperation<E>
   readonly switchAgent: SessionSwitchAgentOperation<E>
+  readonly agents: SessionAgentsOperation<E>
+  readonly agentMessage: SessionAgentMessageOperation<E>
   readonly switchModel: SessionSwitchModelOperation<E>
   readonly update: SessionUpdateOperation<E>
   readonly move: SessionMoveOperation<E>

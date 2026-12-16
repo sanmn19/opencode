@@ -37,6 +37,10 @@ import type {
   SessionForkOutput,
   SessionSwitchAgentInput,
   SessionSwitchAgentOutput,
+  SessionAgentsInput,
+  SessionAgentsOutput,
+  SessionAgentMessageInput,
+  SessionAgentMessageOutput,
   SessionSwitchModelInput,
   SessionSwitchModelOutput,
   SessionUpdateInput,
@@ -584,6 +588,33 @@ const EndpointSessionSwitchAgent = (raw: RawClient["server.session"]) => (input:
     ),
   )
 
+const EndpointSessionAgents = (raw: RawClient["server.session"]) => (input?: SessionAgentsInput) =>
+  preserveEffect<SessionAgentsOutput>()(
+    raw["session.agents"]({
+      query: { agent: input?.["agent"], directory: input?.["directory"], status: input?.["status"] },
+    }).pipe(
+      Effect.mapError(mapClientError),
+      Effect.map((value) => value.data),
+    ),
+  )
+
+const EndpointSessionAgentMessage = (raw: RawClient["server.session"]) => (input: SessionAgentMessageInput) =>
+  preserveEffect<SessionAgentMessageOutput>()(
+    raw["session.agentMessage"]({
+      params: { sessionID: input["sessionID"] },
+      payload: {
+        from: input["from"],
+        agent: input["agent"],
+        text: input["text"],
+        urgent: input["urgent"],
+        replyTo: input["replyTo"],
+      },
+    }).pipe(
+      Effect.mapError(mapClientError),
+      Effect.map((value) => value.data),
+    ),
+  )
+
 const EndpointSessionSwitchModel = (raw: RawClient["server.session"]) => (input: SessionSwitchModelInput) =>
   preserveEffect<SessionSwitchModelOutput>()(
     raw["session.switchModel"]({ params: { sessionID: input["sessionID"] }, payload: { model: input["model"] } }).pipe(
@@ -844,6 +875,8 @@ const adaptGroupSession = (raw: RawClient["server.session"]) => ({
   remove: EndpointSessionRemove(raw),
   fork: EndpointSessionFork(raw),
   switchAgent: EndpointSessionSwitchAgent(raw),
+  agents: EndpointSessionAgents(raw),
+  agentMessage: EndpointSessionAgentMessage(raw),
   switchModel: EndpointSessionSwitchModel(raw),
   update: EndpointSessionUpdate(raw),
   move: EndpointSessionMove(raw),

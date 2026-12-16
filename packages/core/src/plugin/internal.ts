@@ -77,6 +77,8 @@ import { Snapshot } from "../snapshot.js"
 import { Skill } from "../skill.js"
 import { SkillDiscovery } from "../skill/discovery.js"
 import { Watcher } from "../filesystem/watcher.js"
+import { AgentLookupTool } from "../tool/plugin/agent-lookup.js"
+import { AgentMessageTool } from "../tool/plugin/agent-message.js"
 import { PatchTool } from "../tool/plugin/patch.js"
 import { EditTool } from "../tool/plugin/edit.js"
 import { EnvSecretTool } from "../tool/plugin/env-secret.js"
@@ -238,6 +240,9 @@ const pre = [
   ...ProviderPlugins,
   ...WebSearchPlugins,
   PatchTool.Plugin,
+  AgentLookupTool.Plugin,
+  AgentMessageTool.Plugin,
+  // Render model prompts after the patch plugin selects the available editing tools.
   ...OptimizePlugin.Plugins,
   VerbosityPlugin.Plugin,
   IdentityPlugin.Plugin,

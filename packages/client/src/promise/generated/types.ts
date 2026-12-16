@@ -4120,6 +4120,34 @@ export type SessionSwitchAgentInput = { readonly sessionID: string; readonly age
 
 export type SessionSwitchAgentOutput = void
 
+export type SessionAgentsInput = {
+  readonly agent?: string | undefined
+  readonly directory?: string | undefined
+  readonly status?: "busy" | "idle" | undefined
+}
+
+export type SessionAgentsOutput = {
+  data: Array<{
+    sessionID: SessionID
+    agent: AgentID
+    directory: string
+    title?: string
+    status: "busy" | "idle"
+    lastActive: number
+  }>
+}["data"]
+
+export type SessionAgentMessageInput = {
+  readonly sessionID: string
+  readonly from: string
+  readonly agent: string
+  readonly text: string
+  readonly urgent?: boolean | undefined
+  readonly replyTo?: string | undefined
+}
+
+export type SessionAgentMessageOutput = { data: { target: SessionID; delivery: "delivered" | "queued" } }["data"]
+
 export type SessionSwitchModelInput = {
   readonly sessionID: string
   readonly model: { readonly id: string; readonly providerID: string; readonly variant?: string }
