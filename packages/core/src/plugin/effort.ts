@@ -99,6 +99,18 @@ export function variants(advertised: Advertised): Model.Info["variants"] {
 }
 
 /** The client-facing control descriptor; absent when the switcher advertises neither names nor a range. */
+/** Effort variants win on id collisions; variants added by other plugins (sampling modes) stay. */
+export function mergeVariants(
+  generated: Model.Info["variants"],
+  existing: Model.Info["variants"],
+): Model.MutableInfo["variants"] {
+  const ids = new Set(generated.map((variant) => String(variant.id)))
+  return [
+    ...generated.map((variant) => ({ ...variant })),
+    ...existing.filter((variant) => !ids.has(String(variant.id))),
+  ]
+}
+
 export type EffortControl = {
   values?: string[]
   integer?: { min: number; max: number }
@@ -179,7 +191,7 @@ export const Plugin = define({
         const next = variants(advertised)
         if (next.length === 0) continue
         models.update(model.providerID, model.id, (draft) => {
-          draft.variants = next.map((variant) => ({ ...variant }))
+          draft.variants = mergeVariants(next, draft.variants)
           draft.effort = effort(advertised)
         })
       }

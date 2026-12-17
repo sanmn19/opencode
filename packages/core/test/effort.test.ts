@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { Model } from "@opencode/core/model"
 import { SwitcherEffortPlugin } from "@opencode/core/plugin/effort"
 
 const advertised: SwitcherEffortPlugin.Advertised = {
@@ -55,4 +56,29 @@ test("describes the effort control for clients", () => {
 test("ignores a switcher without effort metadata", () => {
   expect(SwitcherEffortPlugin.effort({})).toBeUndefined()
   expect(SwitcherEffortPlugin.variants({ string_values: ["low"] }).map((variant) => String(variant.id))).toEqual(["low"])
+})
+
+test("preserves variants from other plugins while replacing effort ids", () => {
+  const existing = [
+    { id: Model.VariantID.make("low"), headers: {}, body: { stale: true } },
+    {
+      id: Model.VariantID.make("non-thinking"),
+      headers: {},
+      body: { chat_template_kwargs: { thinking_mode: "chat" } },
+    },
+  ]
+  const generated = SwitcherEffortPlugin.variants({
+    parameter: "chat_template_kwargs.reasoning_effort",
+    string_values: ["low", "high"],
+  })
+
+  const merged = SwitcherEffortPlugin.mergeVariants(generated, existing)
+
+  expect(merged.map((variant) => String(variant.id))).toEqual(["low", "high", "non-thinking"])
+  expect(merged.find((variant) => String(variant.id) === "low")?.body).toEqual({
+    chat_template_kwargs: { reasoning_effort: "low" },
+  })
+  expect(merged.find((variant) => String(variant.id) === "non-thinking")?.body).toEqual({
+    chat_template_kwargs: { thinking_mode: "chat" },
+  })
 })
