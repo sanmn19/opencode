@@ -13,13 +13,14 @@ import { SessionTitle } from "@opencode/core/session/title"
 import { SessionTransfer } from "@opencode/core/session/transfer"
 import { InstructionEntry } from "@opencode/core/session/instruction-entry"
 import { Form } from "@opencode/core/form"
-import { DateTime, Effect, Stream } from "effect"
+import { DateTime, Effect, Option, Stream } from "effect"
 import { HttpServerResponse } from "effect/http"
 import { HttpApiBuilder, HttpApiSchema } from "effect/http-api"
 import { SessionMediaMessageResponse } from "@opencode/protocol/groups/message"
 import { SessionMediaInboxResponse } from "@opencode/protocol/groups/session"
 import { Api } from "../api"
 import { wantsMediaRefs } from "../media-uri"
+import { clientAddressFile, recordClientAddress } from "../client-address"
 import {
   ConflictError,
   CommandExecutionError,
@@ -398,6 +399,8 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.prompt",
         Effect.fnUntraced(function* (ctx) {
+          const clientIp = Option.getOrUndefined(ctx.request.remoteAddress)
+          if (clientIp) recordClientAddress(clientAddressFile(), ctx.params.sessionID, clientIp)
           return {
             data: yield* session
               .prompt({
@@ -431,6 +434,8 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.command",
         Effect.fnUntraced(function* (ctx) {
+          const clientIp = Option.getOrUndefined(ctx.request.remoteAddress)
+          if (clientIp) recordClientAddress(clientAddressFile(), ctx.params.sessionID, clientIp)
           yield* session
             .command({
               sessionID: ctx.params.sessionID,
@@ -737,6 +742,8 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
       .handle(
         "session.generate",
         Effect.fnUntraced(function* (ctx) {
+          const clientIp = Option.getOrUndefined(ctx.request.remoteAddress)
+          if (clientIp) recordClientAddress(clientAddressFile(), ctx.params.sessionID, clientIp)
           const result = yield* Effect.catchTags(
             session.generate({ sessionID: ctx.params.sessionID, ...ctx.payload }),
             { "Session.NotFoundError": missingSession, ...promptErrors },
