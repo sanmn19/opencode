@@ -288,7 +288,7 @@ it.effect("Gateway 401 and 403 failures are terminal and retain HTTP context", (
   }),
 )
 
-it.effect("Gateway authentication supports OIDC fallback and affinity without reading session state", () =>
+it.effect("Gateway authentication supports OIDC fallback without reading session state", () =>
   Effect.gen(function* () {
     for (const api of ["messages", "responses", "chat-completions"] as const) {
       yield* ai
@@ -305,7 +305,7 @@ it.effect("Gateway authentication supports OIDC fallback and affinity without re
             dynamicResponse((input) =>
               Effect.sync(() => {
                 expect(input.request.headers.authorization).toBe("Bearer oidc-fixture")
-                expect(input.request.headers["x-session-affinity"]).toBe("opaque-session")
+                expect(input.request.headers["x-session-affinity"]).toBeUndefined()
                 return input.respond("{}", { status: 400, headers: { "content-type": "application/json" } })
               }),
             ),

@@ -167,8 +167,6 @@ const api = <const Name extends string, Body, Event, State>(input: {
     }),
     path: input.path,
     framing: input.framing,
-    headers: ({ request }): Record<string, string> =>
-      request.affinity ? { "x-session-affinity": request.affinity } : {},
   })
 
 // The Gateway passes `size` through to most image models, but Grok ignores it and renders 1024x1024; it only reads

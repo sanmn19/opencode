@@ -357,7 +357,7 @@ describe("GithubCopilotPlugin", () => {
     Effect.gen(function* () {
       yield* addPlugin()
       const event = yield* modelRequest((yield* sessions()).parent, "primary")
-      expect(event.headers).toEqual({ "X-Interaction-Type": "conversation-agent", "X-Interaction-Id": event.sessionID })
+      expect(event.headers).toEqual({ "X-Interaction-Type": "conversation-agent" })
     }),
   )
 
@@ -368,7 +368,6 @@ describe("GithubCopilotPlugin", () => {
       const event = yield* modelRequest(ids.child, "primary")
       expect(event.headers).toEqual({
         "X-Interaction-Type": "conversation-subagent",
-        "X-Interaction-Id": ids.parent,
         "x-initiator": "agent",
       })
     }),
@@ -380,7 +379,6 @@ describe("GithubCopilotPlugin", () => {
       const event = yield* modelRequest((yield* sessions()).parent, "title")
       expect(event.headers).toEqual({
         "X-Interaction-Type": "conversation-background",
-        "X-Interaction-Id": event.sessionID,
         "x-initiator": "agent",
       })
     }),
@@ -393,7 +391,6 @@ describe("GithubCopilotPlugin", () => {
       const event = yield* modelRequest(ids.child, "compaction", "build")
       expect(event.headers).toEqual({
         "X-Interaction-Type": "conversation-compaction",
-        "X-Interaction-Id": ids.parent,
         "x-initiator": "agent",
       })
     }),
@@ -403,7 +400,7 @@ describe("GithubCopilotPlugin", () => {
     Effect.gen(function* () {
       yield* addPlugin()
       const event = yield* modelRequest((yield* sessions()).parent, "primary", "compaction")
-      expect(event.headers).toEqual({ "X-Interaction-Type": "conversation-agent", "X-Interaction-Id": event.sessionID })
+      expect(event.headers).toEqual({ "X-Interaction-Type": "conversation-agent" })
     }),
   )
 
@@ -454,7 +451,7 @@ describe("GithubCopilotPlugin", () => {
       const headers = new Headers(seen[0]?.init?.headers)
       expect(headers.get("authorization")).toBe("Bearer token")
       expect(headers.get("x-interaction-type")).toBe("agent-session-name-generation")
-      expect(headers.get("x-interaction-id")).toBe("ses_title")
+      expect(headers.has("x-interaction-id")).toBe(false)
       expect(headers.get("x-initiator")).toBe("agent")
       expect(headers.get("x-github-api-version")).toBe("2026-08-01")
       expect(JSON.parse(String(seen[0]?.init?.body))).toEqual({

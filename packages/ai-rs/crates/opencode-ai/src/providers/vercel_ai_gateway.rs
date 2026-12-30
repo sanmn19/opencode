@@ -3,19 +3,17 @@
 //! Port of `packages/ai/src/providers/vercel-ai-gateway.ts`:
 //! - Serves `"messages"` (default), `"responses"` (stateless), and `"chat-completions"`
 //!   (with `reasoningField: "reasoning"`).
-//! - Sends `x-session-affinity` when `request.affinity` is set.
 //! - Routes `gateway` and `upstream` into `providerOptions`, `cacheTTL` -> `cache_ttl`,
 //!   `cacheAnchorItems` -> `cache_anchor_items`, and adapts `reasoningEffort` / `thinking`
 //!   for each API.
 //! - Reads `AI_GATEWAY_API_KEY` with fallback to `VERCEL_OIDC_TOKEN`.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::LazyLock;
 
 use serde_json::{Map, Value};
 
-use crate::api::{Api, RequestHeadersFn};
+use crate::api::Api;
 use crate::error::{AiError, Result};
 use crate::protocols::gateway::{GatewayProtocol, PreparedGatewayRequest};
 use crate::protocols::shared::gateway_cache;
@@ -182,16 +180,6 @@ fn prepare_gateway(kind: GatewayApiKind, request: &Request) -> Result<PreparedGa
     }
 }
 
-fn affinity_header() -> RequestHeadersFn {
-    Arc::new(|request: &Request| {
-        let mut map = BTreeMap::new();
-        if let Some(affinity) = &request.affinity {
-            map.insert("x-session-affinity".into(), affinity.clone());
-        }
-        map
-    })
-}
-
 /// Build the Vercel AI Gateway provider reading `AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN` lazily.
 static PROVIDER: LazyLock<Provider> = LazyLock::new(|| {
     let messages_api = Api::language(
@@ -206,7 +194,6 @@ static PROVIDER: LazyLock<Provider> = LazyLock::new(|| {
         o.http
             .headers
             .insert("anthropic-version".into(), "2023-06-01".into());
-        o.request_headers = Some(affinity_header());
         o.model_compatibility = Some(Arc::new(|model_id: &str| Compatibility {
             require_signature: Some(model_id.starts_with("anthropic/")),
             ..Compatibility::default()
@@ -227,7 +214,6 @@ static PROVIDER: LazyLock<Provider> = LazyLock::new(|| {
     )
     .with(|o| {
         o.native_defaults = open_responses::stateless_responses();
-        o.request_headers = Some(affinity_header());
     });
 
     let chat_api = Api::language(
@@ -243,7 +229,6 @@ static PROVIDER: LazyLock<Provider> = LazyLock::new(|| {
             reasoning_field: Some("reasoning".into()),
             ..Compatibility::default()
         };
-        o.request_headers = Some(affinity_header());
     });
 
     let mut pb = Provider::builder("vercel-ai-gateway")

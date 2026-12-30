@@ -822,21 +822,13 @@ describe("ChatGPTPlugin", () => {
       expect(provider.settings?.baseURL).toBe("https://api.openai.com/v1")
       expect(provider.headers).not.toHaveProperty("x-openai-chatpass-test")
       expect(direct.baseURL).toBe("https://api.openai.com/v1")
-      expect(direct.headers).toEqual({
-        "session-id": "ses_test",
-        "thread-id": "ses_test",
-        "x-client-request-id": "ses_test",
-      })
+      expect(direct.headers).toEqual({})
       expect(direct.hasHttpHooks).toBe(false)
       const sessions = yield* Session.Service
       const location = yield* Location.Service
       const parent = yield* sessions.create({ location: { directory: location.directory } })
       const child = yield* sessions.create({ parentID: parent.id })
-      expect((yield* request(Provider.ID.openai, "https://api.openai.com/v1", child.id)).headers).toEqual({
-        "session-id": parent.id,
-        "thread-id": child.id,
-        "x-client-request-id": child.id,
-      })
+      expect((yield* request(Provider.ID.openai, "https://api.openai.com/v1", child.id)).headers).toEqual({})
       const eligible = required(yield* models.get(Provider.ID.openai, Model.ID.make("gpt-6.2-sol")))
       expect(eligible.package).toBe("@opencode/ai/providers/openai")
       expect(eligible.headers).not.toHaveProperty("x-openai-chatpass-test")
