@@ -8,6 +8,15 @@ use opencode_ui::palette::Pal;
 use crate::state::{SideState, Visibility};
 use crate::{ClosedTabInfo, DockPlacement, PanelLauncherDesc, PanelRegistration, PanelSessionCtx, PanelTabDesc, PanelViewCtx, SessionPane};
 
+/// Which part of a pane's New tab view a plugin slot fills.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewTabSlot {
+    /// Above the launcher cards (`session.panel.new`).
+    Top,
+    /// Below the launcher cards (`session.panel.new.list`).
+    List,
+}
+
 /// Window chrome metrics consumed by the side region, header toggle, and resize handle.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PanelChrome {
@@ -195,6 +204,19 @@ pub trait PanelsHost: opencode_kernel::AppEnv {
     /// Lists the `+` / `"New tab"` launcher entries offered by `ctx.plugin`.
     fn panel_launchers(&self, ctx: &PanelSessionCtx<'_>) -> Vec<PanelLauncherDesc> {
         let _ = ctx;
+        Vec::new()
+    }
+    /// Plugin slot content in a pane's New tab view (`session.panel.new*`).
+    fn panel_new_tab_slots(
+        &self,
+        p: &Pal,
+        slot: NewTabSlot,
+        session: &str,
+        pane: SessionPane,
+        width: f32,
+        focus_token: u64,
+    ) -> Vec<El> {
+        let _ = (p, slot, session, pane, width, focus_token);
         Vec::new()
     }
     /// Runs launcher entry `id` of `plugin` in `pane`.

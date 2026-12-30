@@ -11,7 +11,7 @@ use rune::present::{PopulatedRange, RetainedLayerId, RetainedLayerSpec, ScrollCo
 use rune::{Align, Anim, El, Icon, Key, KeyEvent, PointerPress, ScrollSpec, Side, Tx, col, el, icon, row, text};
 use rune_knobs::Knobs;
 
-use crate::host::PanelsHost;
+use crate::host::{NewTabSlot, PanelsHost};
 use crate::state::{
     ResolvedRegion, SideMenu, bottom_open, close_side_tab, release_strip_width_holds,
     resolve_side_region, shown_new_tab, side_open,
@@ -221,7 +221,7 @@ pub(crate) fn new_tab_view_in_pane<H: PanelsHost + 'static>(
     p: &Pal,
     reg: &ResolvedRegion,
     pane: SessionPane,
-    _pane_w: f32,
+    pane_w: f32,
     pose: LauncherPoseInput,
 ) -> El {
     let visible_cards = reg.launchers.iter().filter(|(_, d, _)| !d.opened).count();
@@ -241,6 +241,9 @@ pub(crate) fn new_tab_view_in_pane<H: PanelsHost + 'static>(
         .pb(40.0)
         .gap(12.0);
 
+    for slot in host.panel_new_tab_slots(p, NewTabSlot::Top, &reg.view_session, pane, pane_w, 0) {
+        list = list.child(slot);
+    }
     for &(plugin, ref desc, launch) in &reg.launchers {
         if desc.opened {
             continue;
@@ -250,6 +253,9 @@ pub(crate) fn new_tab_view_in_pane<H: PanelsHost + 'static>(
             .on_press(move |s: &mut H, tx: &mut Tx| on_launch_card_press(s, launch, id, pane, tx))
             .on_hover_change(move |s: &mut H, inside, tx: &mut Tx| on_launch_hover(s, launch, id, inside, tx));
         list = list.child(card);
+    }
+    for slot in host.panel_new_tab_slots(p, NewTabSlot::List, &reg.view_session, pane, pane_w, 0) {
+        list = list.child(slot);
     }
 
     let mut scroller = col()
