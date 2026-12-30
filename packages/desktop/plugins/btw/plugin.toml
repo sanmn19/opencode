@@ -9,3 +9,7 @@ entry = "init.js"
 [[stores]]
 name = "compose"
 scope = "session"
+
+[[stores]]
+name = "sidechat"
+scope = "session"

@@ -309,6 +309,31 @@ pub fn message_menu_slots(app: &App, p: &Pal, session: &str, message: &str, role
     })
 }
 
+/// Plugins' `session.panel.new` slot content above the side panel New tab launchers.
+pub fn new_tab_top_slots(app: &App, p: &Pal, session: &str, pane: &str, width: f32, focus_token: u64) -> Vec<El> {
+    new_tab_slots(app, p, SlotName::SessionPanelNew, session, pane, width, focus_token)
+}
+
+/// Plugins' `session.panel.new.list` slot content below the side panel New tab launchers.
+pub fn new_tab_list_slots(app: &App, p: &Pal, session: &str, pane: &str, width: f32, focus_token: u64) -> Vec<El> {
+    new_tab_slots(app, p, SlotName::SessionPanelNewList, session, pane, width, focus_token)
+}
+
+fn new_tab_slots(app: &App, p: &Pal, at: SlotName, session: &str, pane: &str, width: f32, focus_token: u64) -> Vec<El> {
+    let Some(found) = some_slots(app, at.as_str()) else { return Vec::new() };
+    let directory = app.session_untracked(session).map_or("", |s| s.directory.as_str());
+    let ph = hash_of(&(session, directory, pane, hash_f64_bits(f64::from(width)), focus_token));
+    render_ordered(app, p, found, |id| format!("slot:{}:{id}:{session}", at.as_str()), ph, || {
+        map([
+            ("sessionId", Data::String(session.to_owned())),
+            ("directory", Data::String(directory.to_owned())),
+            ("pane", Data::String(pane.to_owned())),
+            ("width", Data::Number(f64::from(width))),
+            ("focusToken", Data::Integer(focus_token as i64)),
+        ])
+    })
+}
+
 /// Plugins' `sidebar.section` slot content in the left navigation sidebar.
 pub fn sidebar_section_slots(app: &App, p: &Pal) -> Vec<El> {
     context_slots(app, p, SlotName::SidebarSection)

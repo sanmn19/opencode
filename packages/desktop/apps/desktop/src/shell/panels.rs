@@ -217,6 +217,21 @@ impl PanelsHost for App {
         crate::plugin_host::icons::resolve(plugin, name)
     }
 
+    fn panel_new_tab_slots(
+        &self,
+        p: &Pal,
+        slot: NewTabSlot,
+        session: &str,
+        pane: SessionPane,
+        width: f32,
+        focus_token: u64,
+    ) -> Vec<El> {
+        match slot {
+            NewTabSlot::Top => crate::plugin_host::ui::slots::new_tab_top_slots(self, p, session, pane.name(), width, focus_token),
+            NewTabSlot::List => crate::plugin_host::ui::slots::new_tab_list_slots(self, p, session, pane.name(), width, focus_token),
+        }
+    }
+
     fn plugin_surfaces_version(&self) -> u64 {
         if let PollSurfaces::Ready(ver, sv) = POLL_SURFACES.get() {
             POLL_SURFACES.set(PollSurfaces::Empty);
