@@ -369,7 +369,7 @@ pub(in crate::shell::view) fn composer_dock_hash(
     let (session_id, is_child) = match rune::Tracked::untracked(&s.route) {
         Route::Session { id, .. } => (
             Some(id.as_str()),
-            s.session_untracked(id).is_some_and(|i| i.parent.is_some()),
+            s.session_untracked(id).is_some_and(|i| i.is_subagent()),
         ),
         _ => (None, false),
     };

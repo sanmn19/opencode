@@ -10,6 +10,7 @@ import { SessionBackground } from "../background.js"
 import { SessionInbox } from "../inbox.js"
 import { SessionMessage } from "../message.js"
 import type { SessionSchema } from "../schema.js"
+import { SessionSidechat } from "../sidechat.js"
 import type { SessionStore } from "../store.js"
 import { SubagentCompletion } from "../subagent-completion.js"
 
@@ -418,6 +419,7 @@ export const make = (deps: Deps) => {
     const liveJob = flagOffAtDrain ? false : (yield* deps.jobs.get(sessionID))?.status === "running"
     const reportEligible =
       initial?.parentID !== undefined &&
+      !SessionSidechat.isSidechat(initial) &&
       !Automation.isRunSession(sessionID) &&
       (marker === undefined || liveJob)
     // joinEnabled acquires the Session's Location instance; root sessions, non-reporting
@@ -497,6 +499,7 @@ export const make = (deps: Deps) => {
     // An automation run's child or a Code Mode agent() child finishes quietly; only a follow-up the parent sent through a Job reports back.
     if (
       (!initial?.parentID ||
+        SessionSidechat.isSidechat(initial) ||
         Automation.isRunSession(sessionID) ||
         marker !== undefined) &&
       jobState.mode === "none"

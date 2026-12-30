@@ -163,6 +163,10 @@ fn gather(s: &App, show_subagents: bool) -> (Vec<Row>, Vec<CachedItem>) {
         let face = crate::view::tab_strip::face(s, t);
         let session_idx = (t.server == here && !t.is_draft()).then(|| sess_by_id.get(t.id.as_str()).copied()).flatten();
         let session = session_idx.and_then(|idx| sessions.get(idx));
+        let sidechat = session.is_some_and(|i| i.is_sidechat());
+        let parent = sidechat
+            .then(|| session.and_then(|i| i.parent.as_deref()).map(|p| super::state::key(t.server.as_str(), p)))
+            .flatten();
         let project = match face.project {
             None => ProjectRef::None,
             Some(_) if t.server != here => ProjectRef::ParkedTab(order),
@@ -175,7 +179,8 @@ fn gather(s: &App, show_subagents: bool) -> (Vec<Row>, Vec<CachedItem>) {
             project: face.project.map(|p| p.id.clone()),
             open: true,
             active: current.as_deref() == Some(uid.as_str()),
-            parent: None,
+            parent,
+            sidechat,
             status: if t.is_draft() { Status::Idle } else { m::status_of(s.tab_status_of(t)) },
             updated: session.map_or(0, |i| s.recent_page.active_ms(i)),
             created: session.map_or(0, |i| i.created),
@@ -191,7 +196,7 @@ fn gather(s: &App, show_subagents: bool) -> (Vec<Row>, Vec<CachedItem>) {
         if info.is_archived() || crate::view::is_automation(&info.title) {
             continue;
         }
-        if info.parent.is_some() && !show_subagents {
+        if info.parent.is_some() && !show_subagents && !info.is_sidechat() {
             continue;
         }
         let key = super::state::key(here.as_str(), &info.id);
@@ -218,6 +223,7 @@ fn gather(s: &App, show_subagents: bool) -> (Vec<Row>, Vec<CachedItem>) {
             open: false,
             active,
             parent: info.parent.as_deref().map(|p| super::state::key(here.as_str(), p)),
+            sidechat: info.is_sidechat(),
             status: m::status_of(s.session_row_status(info)),
             updated: s.recent_page.active_ms(info),
             created: info.created,

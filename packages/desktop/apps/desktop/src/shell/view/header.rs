@@ -158,7 +158,7 @@ fn header_info_hash(s: &App, i: &SessionInfo) -> u64 {
         .generating(s.checkout.active_untracked(), &i.id);
     let listed = s.session_untracked(&i.id).is_some();
     let proj_id = crate::plugin_host::services::session::session_project_id(s, i);
-    let subagent_running = i.parent.is_some() && s.subtree_running(&i.id);
+    let subagent_running = i.is_subagent() && s.subtree_running(&i.id);
     (
         i.id.as_str(),
         i.parent.as_deref(),
@@ -308,7 +308,7 @@ fn header_in_with_toggle(
         // A running subagent's header spins beside its title (`SessionWorkingIndicator`): the
         // 16 px session progress indicator in a 16 px box, 4 after the crumbs and 2 before the
         // title on top of the gap (`ms-1 me-0.5 h-4 w-4`).
-        if info.parent.is_some() && s.subtree_running(&info.id) {
+        if info.is_subagent() && s.subtree_running(&info.id) {
             title_box = title_box.child(row().key("working").size(16.0, 16.0).ml(4.0).mr(2.0).center().child(activity_ring_sized(p, 16.0)));
         }
         title_box = title_box.children(header_title(s, p, info, launch, slash_beat + 1));
@@ -435,7 +435,7 @@ fn fit(
     scope: &str,
 ) -> HeaderFit {
     let Some(info) = info else { return HeaderFit::Full };
-    let is_subagent = info.parent.is_some();
+    let is_subagent = info.is_subagent();
     // Preserve the tracked `subtree_running` read even when cached widths hit.
     let subagent_running = is_subagent && s.subtree_running(&info.id);
     let slot = scope.is_empty().then(|| s.kernel.slots.try_untracked(&HEADER_FIT)).flatten();
@@ -521,7 +521,7 @@ fn fit(
 fn title_width(info: &SessionInfo, subagent_running: bool) -> f32 {
     let title_cow = opencode_ui::style::single_line_title(&info.title, t!("rune.session.untitled"));
     let title = text_w(title_cow.as_ref(), CRUMB) + 8.0;
-    let root = info.parent.is_none();
+    let root = !info.is_subagent();
     // A root session's `•••` button, 28 wide.
     let more = if root { 28.0 } else { 0.0 };
     let working = if !root && subagent_running { 16.0 + 4.0 + 2.0 } else { 0.0 };
@@ -545,7 +545,7 @@ fn header_key(scope: &str) -> String {
 /// session's has Desktop's menu (a right-click, or the ⋯ button beside it) and renames when
 /// clicked; a subagent's is plain and takes at most 45% of the header.
 fn header_title(s: &App, p: &Pal, info: &SessionInfo, launch: bool, beat: usize) -> Vec<El> {
-    if info.parent.is_some() {
+    if info.is_subagent() {
         // The page's one level-1 heading, as official's `<h1>`.
         return vec![text(title_of(info)).key("title").role("heading").level(1).font(CRUMB).color(p.text).truncate_fade().px(4.0).py(6.0).shrink().min_w(0.0).dir(rune::Direction::Auto)];
     }

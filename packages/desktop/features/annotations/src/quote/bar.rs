@@ -4,7 +4,8 @@ use rune::{Cx, El, TextStyle, Transition, Tx, icon, row, text};
 use session_view::composer::composer_fill;
 use session_view::palette::{Elevate as _, Pal};
 
-use super::{OUTLINE_QUOTE, QuoteHost, add, comment};
+use super::{OUTLINE_QUOTE, Origin, QuoteHost, add, comment};
+use session_view::user_parts::COMMENT;
 
 /// A selection under this many lines (and a half) is short: the button goes above it.
 const SHORT_LINES: f32 = 3.0;
@@ -131,8 +132,30 @@ pub fn toolbar<H: QuoteHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>) -> Option
             hover_none: cx.hover_none(),
         },
     )?;
+    let mut buttons = vec![action_button::<H>(
+        p,
+        "quote-add",
+        opencode_i18n::t!("session.quote.add"),
+        opencode_i18n::t!("session.quote.addWithoutComment"),
+        &OUTLINE_QUOTE,
+        true,
+        placed.truncated,
+        |s: &mut H, tx: &mut Tx| add(s, !tx.mods().alt, tx),
+    )];
+    if matches!(offer.origin, Origin::Timeline) && s.can_quote_in_side_chat(&offer.session) {
+        buttons.push(action_button::<H>(
+            p,
+            "quote-add-sidechat",
+            opencode_i18n::t!("session.quote.addSideChat"),
+            opencode_i18n::t!("session.quote.addSideChat"),
+            &COMMENT,
+            false,
+            placed.truncated,
+            |s: &mut H, tx: &mut Tx| super::quote_in_side_chat(s, tx),
+        ));
+    }
     Some(
-        bar_with::<H>(p, placed.truncated, |s: &mut H, tx: &mut Tx| add(s, !tx.mods().alt, tx))
+        bar_frame_shell(p, placed.truncated, buttons)
             .absolute(placed.x, placed.y)
             .unmirrored()
             .paint_contained_self()
@@ -161,24 +184,54 @@ fn anchor_key(path: &str, session: &str, origin: &super::Origin) -> Option<Strin
     })
 }
 
-fn bar_button_shell(p: &Pal) -> El {
-    row()
-        .key("quote-add")
+fn bar_button_shell(
+    p: &Pal,
+    key: &str,
+    label: &'static str,
+    help: &'static str,
+    glyph: &'static rune::Icon,
+    alt: bool,
+) -> El {
+    let button = row()
+        .key(key)
         .role("button")
-        .label_static(opencode_i18n::t!("session.quote.add"))
-        .help(opencode_i18n::t!("session.quote.addWithoutComment"))
-        .help_keys([opencode_ui::keymap::modifier_label(rune::ChordMod::Alt)])
+        .label_static(label)
+        .help(help);
+    let button = if alt {
+        button.help_keys([opencode_ui::keymap::modifier_label(rune::ChordMod::Alt)])
+    } else {
+        button
+    };
+    button
         .h(24.0)
         .px(9.0)
         .gap(6.0)
         .center_y()
         .radius(4.0)
-        .child(icon(&OUTLINE_QUOTE, 16.0).color(p.text))
-        .child(text(opencode_i18n::t!("session.quote.add")).font(BUTTON).color(p.text))
+        .child(icon(glyph, 16.0).color(p.text))
+        .child(text(label).font(BUTTON).color(p.text))
 }
 
-fn bar_frame_shell(p: &Pal, truncated: bool, button: El) -> El {
-    row()
+fn action_button<S: 'static>(
+    p: &Pal,
+    key: &str,
+    label: &'static str,
+    help: &'static str,
+    glyph: &'static rune::Icon,
+    alt: bool,
+    truncated: bool,
+    on: impl Fn(&mut S, &mut Tx) + 'static,
+) -> El {
+    let button = bar_button_shell(p, key, label, help, glyph, alt);
+    if truncated {
+        button.opacity(0.5)
+    } else {
+        button.hover(p.hover).press(p.pressed).on_press(on)
+    }
+}
+
+fn bar_frame_shell(p: &Pal, truncated: bool, buttons: Vec<El>) -> El {
+    let mut frame = row()
         .key("quote-toolbar")
         .role("toolbar")
         .label_static(opencode_i18n::t!("session.quote.actions"))
@@ -195,17 +248,24 @@ fn bar_frame_shell(p: &Pal, truncated: bool, button: El) -> El {
         .opacity_motion(rune::Anim::INSTANT)
         // Pressing it leaves the selection, and the prompt's focus, where they are.
         .keeps_text_selection()
-        .children(truncated.then(|| text(opencode_i18n::t!("session.quote.tooLong")).font(TOO_LONG).color(p.muted).px(8.0)))
-        .child(button)
+        .children(truncated.then(|| text(opencode_i18n::t!("session.quote.tooLong")).font(TOO_LONG).color(p.muted).px(8.0)));
+    for button in buttons {
+        frame = frame.child(button);
+    }
+    frame
 }
 
 /// The Quote toolbar with `on` as its button's press: the timeline's, or a terminal's.
 pub fn bar_with<S: 'static>(p: &Pal, truncated: bool, on: impl Fn(&mut S, &mut Tx) + 'static) -> El {
-    let mut button = bar_button_shell(p);
-    button = if truncated {
-        button.opacity(0.5)
-    } else {
-        button.hover(p.hover).press(p.pressed).on_press(on)
-    };
-    bar_frame_shell(p, truncated, button)
+    let button = action_button::<S>(
+        p,
+        "quote-add",
+        opencode_i18n::t!("session.quote.add"),
+        opencode_i18n::t!("session.quote.addWithoutComment"),
+        &OUTLINE_QUOTE,
+        true,
+        truncated,
+        on,
+    );
+    bar_frame_shell(p, truncated, vec![button])
 }

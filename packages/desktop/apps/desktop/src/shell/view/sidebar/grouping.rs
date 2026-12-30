@@ -35,6 +35,8 @@ pub struct Row {
     pub open: bool,
     pub active: bool,
     pub parent: Option<String>,
+    /// A side chat under its parent: shown nested even when subagents are hidden.
+    pub sidechat: bool,
     pub status: Status,
     pub updated: i64,
     pub created: i64,
@@ -122,7 +124,7 @@ fn kept_rows(rows: &[Row], state: &ViewState) -> Vec<usize> {
 }
 
 fn is_visible(row: &Row, state: &ViewState) -> bool {
-    if row.parent.is_some() && !state.show.subagents {
+    if row.parent.is_some() && !state.show.subagents && !row.sidechat {
         return false;
     }
     if !row.open && row.parent.is_none() && !state.show.recent {

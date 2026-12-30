@@ -176,7 +176,7 @@ impl NarrowHost for App {
             .is_none()
             .then(|| crate::view::location::worktree_name(self, project, &info.directory))
             .flatten();
-        let collapse = if info.parent.is_some() { 2 } else { 0 };
+        let collapse = if info.is_subagent() { 2 } else { 0 };
         Some(crate::view::location::trigger(self, p, project, name.as_deref(), worktree.as_deref(), collapse, false))
     }
 

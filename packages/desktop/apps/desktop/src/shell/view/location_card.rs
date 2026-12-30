@@ -385,7 +385,7 @@ fn show(s: &mut App, info: &opencode_kit::model::SessionInfo, tx: &mut Tx) {
     let git = !projectless && (project.as_ref().is_some_and(|p| opencode_kit::model::project_git(&p.id))
         || s.location.branches.get(&dir_key).is_some_and(|e| e.branch.is_some()));
     let worktree = super::location::worktree_name(s, project.as_ref(), &dir);
-    let child = info.parent.is_some();
+    let child = info.is_subagent();
 
     let mut menu = Menu::new(name.clone()).width(320.0).card();
     let mut head = Item::new("project", name.clone()).medium().enabled(project.is_some());

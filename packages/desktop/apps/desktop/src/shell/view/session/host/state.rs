@@ -500,7 +500,7 @@ pub(super) fn composer_rim_card(app: &App) -> bool {
         return false;
     };
     let _paused = rune::tracked::Paused::new();
-    if app.session_untracked(id).is_some_and(|i| i.parent.is_some())
+    if app.session_untracked(id).is_some_and(|i| i.is_subagent())
         || crate::location_missing::replaces_composer(app)
         || session_view::dock::bare(app)
     {

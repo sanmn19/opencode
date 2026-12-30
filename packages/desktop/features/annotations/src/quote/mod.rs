@@ -560,6 +560,33 @@ pub fn typed(host: &mut dyn QuoteHost, tx: &mut Tx) {
 /// The toolbar's click: the selection becomes a quote in the composer and its comment editor
 /// opens where the toolbar stood; with Alt held it skips the comment and the prompt takes focus
 /// (`quote.tsx:343-395`).
+pub fn quote_in_side_chat(host: &mut dyn QuoteHost, tx: &mut Tx) {
+    let Some(offer) = host
+        .quotes()
+        .offer()
+        .filter(|o| !o.truncated && matches!(o.origin, Origin::Timeline))
+        .cloned()
+    else {
+        return;
+    };
+    if !origin_valid(host, &offer.session, &offer.origin) {
+        return reset_watched(host, tx);
+    }
+    let (text, truncated) = quote_text(&offer.text);
+    if truncated || text.is_empty() {
+        return;
+    }
+    tx.clear_text_selection();
+    tx.instant();
+    {
+        let q = host.quotes_mut();
+        q.selection = None;
+        *q.placed.borrow_mut() = None;
+        q.step(machine::Event::Reset, tx);
+    }
+    host.quote_in_side_chat(&offer.session, &text, tx);
+}
+
 pub fn add(host: &mut dyn QuoteHost, comment: bool, tx: &mut Tx) {
     let Some(offer) = host.quotes().offer().filter(|o| !o.truncated).cloned() else { return };
     if !origin_valid(host, &offer.session, &offer.origin) {

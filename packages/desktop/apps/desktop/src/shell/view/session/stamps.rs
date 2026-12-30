@@ -127,7 +127,7 @@ pub(crate) fn session_chrome_stamp(s: &App, id: &str) -> u64 {
         if let Some(i) = info {
             let model = i.model.as_deref();
             let proj_id = crate::plugin_host::services::session::session_project_id(s, i);
-            let subagent_dock = i.parent.is_some().then(|| {
+            let subagent_dock = i.is_subagent().then(|| {
                 subagent_needs_t = model.is_none_or(|m| m.id.is_empty());
                 (s.subtree_running(&i.id), i.outcome_str(), i.busy, i.idle, i.created, i.updated, subagent_needs_t.then(|| s.own_transcript_version(&i.id)))
             });

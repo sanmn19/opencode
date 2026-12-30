@@ -1,184 +1,305 @@
-// Desktop's built-in BTW plugin (`packages/gui-plugins/src/btw`): `/btw <question>` asks the
-// session's model a one-shot side question (`POST /api/session/:id/generate`), without adding
-// to the conversation, and shows it in a tab of its own: the question as a prompt, Working while
-// it runs, then the answer as a reply, or why it failed with Retry. Each tab's chat is kept in
-// the session's store until the tab closes.
+// Desktop's built-in BTW plugin (`packages/gui-plugins/src/btw`): side chats are child sessions
+// shown under their main chat, each in its own right-side Side chat tab. `/btw [question]` and
+// "Quote in side chat" use the currently visible side chat window, or create a new one when none
+// is open. The right panel's + picker can also create another side chat window.
 
 const plugin = require("@opencode/plugin");
-const machine = require("./machine");
+
+const SIDECHAT_METADATA = "sidechat";
 
 let _panel = null;
 function getPanel() {
     return _panel || (_panel = require("./panel"));
 }
 
-const INSTRUCTIONS =
-    "The user is asking a quick side question about the conversation so far. Answer directly and concisely in markdown from what you already know. Do not call any tools and do not take any actions.";
-
 module.exports = plugin.defineWindow((ctx) => {
     const I18n = ctx.GetService("I18n");
     const Sessions = ctx.GetService("Sessions");
     const Server = ctx.GetService("Server");
     const Layout = ctx.GetService("Layout");
-    const System = ctx.GetService("System");
+    const Theme = ctx.GetService("Theme");
     const Toast = ctx.GetService("Toast");
     const Store = ctx.GetService("Store");
-    const chats = Store.SessionValue("chats", { chats: [] });
-    const state = machine.new();
-    // Window-half redraw signal: bumps only this plugin half's epoch without invalidating unrelated plugins.
+    const compose = Store.SessionValue("compose", { quote: "", draft: "" });
+    const composer = ctx.CreateEditor("");
     const changed = ctx.CreateSignal();
-    function refresh() {
-        changed.Fire();
-    }
-    // Ids handed out by this window, so two asks in one millisecond differ.
-    let counter = 0;
+    const activeSidechat = new Map();
+    const sending = new Set();
+    let activeSidechatId = "";
+    let disposed = false;
+    let syncingEditor = false;
 
-    function saved(session) {
-        const v = chats.Get(session);
-        return v && typeof v === "object" && Array.isArray(v.chats) ? v.chats : [];
-    }
+    ctx.Disposing.Connect(() => {
+        disposed = true;
+    });
 
-    function update(session, f) {
-        const list = [...saved(session)];
-        f(list);
-        chats.Set(session, { chats: list });
-    }
-
-    // Tabs whose answer or failure arrived while they were open but not shown (`model.ts`'s
-    // `unread`), by `${session}\n${tab id}`.
-    const unread = {};
-
-    // A request's answer or failure. A closed tab or a superseded retry no longer runs
-    // this attempt, so only a current attempt marks its tab.
-    function settle(session, id, attempt, event) {
-        const chat = state.sessions[session] && state.sessions[session][id];
-        const current = chat != null && chat.status.kind === "running" && chat.status.attempt === attempt;
-        dispatch(session, event);
-        if (current && Layout.PanelState(id, session) !== "visible") {
-            unread[`${session}\n${id}`] = true;
-            refresh();
+    function payload(res) {
+        const json = res && res.json;
+        if (json && typeof json === "object") {
+            return json.data && typeof json.data === "object" ? json.data : json;
         }
+        return null;
     }
 
-    function generate(session, id, attempt, question) {
-        // No client deadline: the server ends a stalled request with the provider's timeouts and
-        // answers it as a failure (`packages/gui-plugins/src/btw/model.ts`, `opencode#67674`).
-        task.spawn(async () => {
-            const res = await Server.RequestAsync("POST", `/api/session/${session}/generate`, {
-                prompt: `${INSTRUCTIONS}\n\n${question}`,
-            });
-            if (!res.ok) {
-                const message = res.error ? res.error.trim() : null;
-                settle(session, id, attempt, {
-                    type: "failed",
-                    session,
-                    id,
-                    attempt,
-                    failure: { reason: "error", message: message === "" ? null : message },
-                });
-                return;
-            }
-            const json = res.json || {};
-            const text =
-                json.data && typeof json.data === "object" && typeof json.data.text === "string"
-                    ? json.data.text
-                    : json.text;
-            settle(session, id, attempt, {
-                type: "succeeded",
-                session,
-                id,
-                attempt,
-                text: typeof text === "string" ? text : "",
-                now: System.Now(),
-            });
+    function tick(seconds) {
+        return new Promise((resolve) => {
+            task.delay(seconds, resolve);
         });
     }
 
-    function dispatch(session, event) {
-        const before = state.sessions[session] && state.sessions[session][event.id];
-        const effects = machine.step(state, event);
-        if (before !== (state.sessions[session] && state.sessions[session][event.id])) {
-            refresh();
+    function waitFor(check, attempts) {
+        return new Promise((resolve) => {
+            const poll = (left) => {
+                if (disposed) return resolve(false);
+                const value = check();
+                if (value) return resolve(value);
+                if (left <= 0) return resolve(false);
+                task.delay(0.016, () => poll(left - 1));
+            };
+            poll(attempts);
+        });
+    }
+
+    // The main chat a side chat belongs to: the routed root session.
+    function mainOf(session) {
+        let current = session;
+        const seen = new Set();
+        while (current && current.parentId && !seen.has(current.id)) {
+            seen.add(current.id);
+            const parent = Sessions.Get(current.parentId);
+            if (!parent) break;
+            current = parent;
         }
-        for (const effect of effects) {
-            if (effect.type === "persist-question") {
-                const info = effect.info;
-                update(session, (list) => {
-                    list.push({
-                        id: effect.id,
-                        question: info.question,
-                        agent: info.agent,
-                        model: info.model,
-                        created: info.created,
-                    });
-                });
-            } else if (effect.type === "open-tab") {
-                Layout.OpenPanel("main", { instance: effect.id });
-            } else if (effect.type === "persist-answer") {
-                update(session, (list) => {
-                    for (const c of list) {
-                        if (c.id === effect.id) {
-                            c.answer = effect.answer;
-                            c.duration = effect.duration;
-                            if (effect.agent && effect.agent !== "") {
-                                c.agent = effect.agent;
-                            }
-                            if (effect.model) {
-                                c.model = effect.model;
-                            }
-                        }
-                    }
-                });
-            } else if (effect.type === "delete-chat") {
-                update(session, (list) => {
-                    for (let i = list.length - 1; i >= 0; i--) {
-                        if (list[i].id === effect.id) {
-                            list.splice(i, 1);
-                        }
-                    }
-                });
-            } else if (effect.type === "generate") {
-                generate(session, effect.id, effect.attempt, effect.question);
+        return current;
+    }
+
+    function currentMain() {
+        const routed = Sessions.Routed();
+        if (routed == null || routed.id === "") return null;
+        return mainOf(routed);
+    }
+
+    function mainIdFor(props) {
+        const base = Sessions.Get(props.sessionId);
+        const main = base ? mainOf(base) : null;
+        return main ? main.id : props.sessionId;
+    }
+
+    function composeOf(sidechatId) {
+        const value = compose.Get(sidechatId);
+        return value && typeof value === "object" ? value : {};
+    }
+
+    function restoreDraft(sidechatId) {
+        const value = composeOf(sidechatId);
+        const draft = typeof value.draft === "string" ? value.draft : "";
+        if (composer.Text() === draft) return;
+        syncingEditor = true;
+        composer.SetText(draft);
+        syncingEditor = false;
+    }
+
+    function clearQuote(sidechatId) {
+        const value = composeOf(sidechatId);
+        compose.Set(sidechatId, { ...value, quote: "" });
+        changed.Fire();
+    }
+
+    function promptFrom(quote, text) {
+        const q = typeof quote === "string" ? quote.trim() : "";
+        const t = typeof text === "string" ? text.trim() : "";
+        if (q === "") return t;
+        const quoted = q
+            .split(/\r?\n/)
+            .map((line) => `> ${line}`)
+            .join("\n");
+        return t === "" ? quoted : `${quoted}\n\n${t}`;
+    }
+
+    function visibleSidechat(mainId) {
+        const remembered = activeSidechat.get(mainId);
+        if (remembered && Layout.PanelState(`btw:${remembered}`, mainId) === "visible") {
+            return remembered;
+        }
+        for (const key of Layout.StoredPanels(mainId)) {
+            if (!key.startsWith("btw:")) continue;
+            const instance = key.slice(4);
+            if (instance === "" || instance === "main") continue;
+            if (Layout.PanelState(key, mainId) === "visible") return instance;
+        }
+        return "";
+    }
+
+    function activateSidechat(mainId, sidechatId) {
+        if (!sidechatId) return;
+        activeSidechat.set(mainId, sidechatId);
+        if (activeSidechatId !== sidechatId) {
+            activeSidechatId = sidechatId;
+            restoreDraft(sidechatId);
+        }
+        changed.Fire();
+    }
+
+    composer.Changed.Connect((text) => {
+        if (syncingEditor || activeSidechatId === "") return;
+        const value = composeOf(activeSidechatId);
+        if ((typeof value.draft === "string" ? value.draft : "") === text) return;
+        compose.Set(activeSidechatId, { ...value, draft: text });
+        changed.Fire();
+    });
+
+    Sessions.RoutedChanged.Connect(() => {
+        const main = currentMain();
+        if (main == null) return;
+        const current = visibleSidechat(main.id);
+        if (current !== "") activateSidechat(main.id, current);
+        changed.Fire();
+    });
+
+    function titleFor(prompt) {
+        const clean = prompt.replace(/\s+/g, " ").trim();
+        return clean.length > 80 ? `${clean.slice(0, 79)}…` : clean;
+    }
+
+    async function createSidechat(main, title) {
+        const parentRes = await Server.RequestAsync("GET", `/api/session/${Server.EncodeUri(main.id)}`);
+        const parentData = parentRes.ok ? payload(parentRes) : null;
+        const inheritedMetadata =
+            parentData && parentData.metadata != null && typeof parentData.metadata === "object"
+                ? parentData.metadata
+                : {};
+        const body = {
+            parentID: main.id,
+            title: title && title.trim() !== "" ? title.trim() : I18n.T("sidechat.title"),
+            metadata: { ...inheritedMetadata, [SIDECHAT_METADATA]: true },
+        };
+        if (main.agent) body.agent = main.agent;
+        if (main.modelId && main.modelId !== "") {
+            body.model = {
+                providerID: main.providerId || "",
+                id: main.modelId,
+            };
+            if (main.variant && main.variant !== "" && main.variant !== "default") {
+                body.model.variant = main.variant;
             }
         }
-    }
-
-    // The routed session's agent and model, as the app has them.
-    function routed() {
-        const s = Sessions.Routed();
-        if (s == null || s.id === "") {
-            return [null, null, null];
+        const res = await Server.RequestAsync("POST", "/api/session", body);
+        if (!res.ok) {
+            throw new Error((res.error || I18n.T("requestFailed")).trim());
         }
-        const model =
-            s.modelId && s.modelId !== ""
-                ? { providerID: s.providerId || "", id: s.modelId, variant: s.variant }
-                : null;
-        return [s, s.agent, model];
+        const data = payload(res);
+        if (!data || typeof data.id !== "string" || data.id === "") {
+            throw new Error(I18n.T("requestFailed"));
+        }
+        changed.Fire();
+        return data;
     }
 
-    const env = {
-        I18n,
-        Models: ctx.GetService("Models"),
-        Theme: ctx.GetService("Theme"),
-        System,
-        state,
-        saved,
-        copied: {},
-        refresh,
-        unread: (session, id) => unread[`${session}\n${id}`] === true,
-        retry: (session, id) => {
-            const [, agent, model] = routed();
-            dispatch(session, {
-                type: "retried",
-                session,
-                id,
-                now: System.Now(),
-                saved: machine.find(saved(session), id),
-                agent,
-                model,
-            });
-        },
-    };
+    function openPanel(main, sidechatId) {
+        Layout.OpenPanel("main", { sessionId: main.id, instance: sidechatId });
+    }
+
+    async function focusComposer(main, sidechatId) {
+        const shown = await waitFor(
+            () => Layout.PanelState(`btw:${sidechatId}`, main.id) === "visible",
+            120
+        );
+        if (!shown || disposed) return;
+        await tick(0.02);
+        if (!disposed) {
+            activateSidechat(main.id, sidechatId);
+            composer.Focus();
+        }
+    }
+
+    async function sendQuestion(sidechatId, question, rename) {
+        if (rename) {
+            const side = Sessions.Get(sidechatId);
+            const title = titleFor(question);
+            if (side && side.title === I18n.T("sidechat.title") && title !== "") {
+                const res = await Server.RequestAsync(
+                    "PATCH",
+                    `/api/session/${Server.EncodeUri(sidechatId)}`,
+                    { title }
+                );
+                if (res.ok) {
+                    changed.Fire();
+                }
+            }
+        }
+        const res = await Server.RequestAsync(
+            "POST",
+            `/api/session/${Server.EncodeUri(sidechatId)}/prompt`,
+            { text: question },
+        );
+        if (!res.ok) {
+            throw new Error((res.error || I18n.T("requestFailed")).trim());
+        }
+    }
+
+    async function submit(sidechatId) {
+        if (sidechatId === "" || sending.has(sidechatId)) return;
+        const value = composeOf(sidechatId);
+        const prompt = promptFrom(value.quote, composer.Text());
+        if (prompt.trim() === "") return;
+        sending.add(sidechatId);
+        changed.Fire();
+        try {
+            await sendQuestion(sidechatId, prompt, true);
+            const latest = composeOf(sidechatId);
+            compose.Set(sidechatId, { ...latest, quote: "", draft: "" });
+            if (activeSidechatId === sidechatId) {
+                syncingEditor = true;
+                composer.SetText("");
+                syncingEditor = false;
+            }
+        } catch (err) {
+            Toast.Error(I18n.T("requestFailed"), err && err.message ? err.message : String(err));
+        } finally {
+            sending.delete(sidechatId);
+            changed.Fire();
+        }
+    }
+
+    async function openNewSidechat(main, options) {
+        const question = options && typeof options.question === "string" ? options.question.trim() : "";
+        const sidechat = await createSidechat(main, question !== "" ? titleFor(question) : I18n.T("sidechat.title"));
+        await waitFor(() => Sessions.Get(sidechat.id), 120);
+        const sidechatId = sidechat.id;
+        if (options && typeof options.quote === "string" && options.quote.trim() !== "") {
+            const value = composeOf(sidechatId);
+            compose.Set(sidechatId, { ...value, quote: options.quote.trim() });
+        }
+        activeSidechat.set(main.id, sidechatId);
+        activeSidechatId = sidechatId;
+        restoreDraft(sidechatId);
+        openPanel(main, sidechatId);
+        if (question !== "") {
+            await sendQuestion(sidechatId, question, false);
+        }
+        await focusComposer(main, sidechatId);
+        changed.Fire();
+    }
+
+    async function useOrOpenSidechat(main, options) {
+        const current = visibleSidechat(main.id);
+        if (current === "") {
+            await openNewSidechat(main, options);
+            return;
+        }
+        activeSidechatId = current;
+        restoreDraft(current);
+        openPanel(main, current);
+        if (options && typeof options.quote === "string" && options.quote.trim() !== "") {
+            const value = composeOf(current);
+            compose.Set(current, { ...value, quote: options.quote.trim() });
+        }
+        if (options && typeof options.question === "string" && options.question.trim() !== "") {
+            await sendQuestion(current, options.question.trim(), true);
+        }
+        await focusComposer(main, current);
+        changed.Fire();
+    }
 
     ctx.AddCommand({
         id: "ask",
@@ -188,71 +309,132 @@ module.exports = plugin.defineWindow((ctx) => {
         section: "session",
         slash: { name: "btw", arguments: true },
         hidden: true,
-        // Offered only while a session is open in a desktop-width window.
         requiresSession: true,
         enabled: () => !Layout.Narrow(),
         run: (input) => {
-            const question = (input || "").trim();
-            if (question === "") {
+            const main = currentMain();
+            if (main == null) {
                 Toast.Info(I18n.T("question.required"));
                 return null;
             }
-            const [session, agent, model] = routed();
-            if (session == null) {
-                return null;
-            }
-            const now = System.Now();
-            counter += 1;
-            const id = `${now.toString(16)}${counter.toString(16).padStart(4, "0")}`;
-            dispatch(session.id, {
-                type: "asked",
-                session: session.id,
-                id,
-                info: { question, created: now, agent, model },
+            const question = (input || "").trim();
+            task.spawn(async () => {
+                try {
+                    await useOrOpenSidechat(main, { question });
+                } catch (err) {
+                    Toast.Error(I18n.T("requestFailed"), err && err.message ? err.message : String(err));
+                }
             });
             return null;
         },
     });
 
-    // One tab per question, titled by it.
+    // Called by the host's quote toolbar (`Quote in side chat`): uses the open side chat window,
+    // or creates a new one, and adds the selected text as a quote in its composer.
+    ctx.AddCommand({
+        id: "quote",
+        title: I18n.T("command.title"),
+        description: I18n.T("command.description"),
+        group: I18n.T("category.session"),
+        section: "session",
+        hidden: true,
+        requiresSession: true,
+        enabled: () => !Layout.Narrow(),
+        run: (input) => {
+            const text = typeof input === "string" ? input : "";
+            if (text.trim() === "") return null;
+            const main = currentMain();
+            if (main == null) return null;
+            task.spawn(async () => {
+                try {
+                    await useOrOpenSidechat(main, { quote: text });
+                } catch (err) {
+                    Toast.Error(I18n.T("requestFailed"), err && err.message ? err.message : String(err));
+                }
+            });
+            return null;
+        },
+    });
+
+    // The + picker's and New tab's Side chat row: always creates another side chat window.
+    ctx.AddMenuItem({
+        menu: "session.panel",
+        id: "sidechat",
+        title: I18n.T("sidechat.title"),
+        icon: "comment",
+        order: 25,
+        when(sid) {
+            return Sessions.Get(sid) != null && !Layout.Narrow();
+        },
+        run(sid) {
+            const base = sid ? Sessions.Get(sid) : Sessions.Routed();
+            const main = base ? mainOf(base) : null;
+            if (main == null) return;
+            task.spawn(async () => {
+                try {
+                    await openNewSidechat(main, {});
+                } catch (err) {
+                    Toast.Error(I18n.T("requestFailed"), err && err.message ? err.message : String(err));
+                }
+            });
+        },
+    });
+
+    const env = {
+        I18n,
+        Sessions,
+        Server,
+        Layout,
+        Theme,
+        Toast,
+        compose,
+        composer,
+        changed,
+        sending,
+        promptFrom,
+        clearQuote,
+        submit,
+    };
+
     ctx.AddPanel({
         id: "main",
-        title: I18n.T("tab.title"),
+        title: I18n.T("sidechat.title"),
         icon: "comment",
-        transient: true,
-        list: (session, open) => {
-            const stored = saved(session);
+        launcher: false,
+        list(_session, open) {
             const tabs = [];
             for (const id of open) {
-                const question = machine.tab(state, stored, session, id);
-                if (question) {
-                    tabs.push({ instance: id, title: question });
-                }
+                const info = Sessions.Get(id);
+                const title = info && info.title && info.title !== "" ? info.title : I18n.T("sidechat.title");
+                tabs.push({ instance: id, title });
             }
             return tabs;
         },
-        render: (view, props) => {
-            // Shown on screen, the tab's answer is read (`renderer.tsx`: `btw.seen` while the panel
-            // is visible).
-            const id = props.instance ?? "";
-            const key = `${props.sessionId}\n${id}`;
-            if (unread[key] && Layout.PanelState(id, props.sessionId) === "visible") {
-                delete unread[key];
-                task.defer(refresh);
-            }
-            return getPanel().render(env, view, props);
-        },
-        label: (view, props) => getPanel().label(env, view, props),
-        onClose: (props) => {
-            if (props.instance) {
-                delete env.copied[props.instance];
-                delete unread[`${props.sessionId}\n${props.instance}`];
-                dispatch(props.sessionId, {
-                    type: "removed",
-                    session: props.sessionId,
-                    id: props.instance,
+        render(view, props) {
+            const mainId = mainIdFor(props);
+            const sidechatId = props.instance || "";
+            if (props.active && sidechatId !== "" && activeSidechatId !== sidechatId) {
+                activeSidechat.set(mainId, sidechatId);
+                task.defer(() => {
+                    if (!disposed) activateSidechat(mainId, sidechatId);
                 });
             }
+            return getPanel().render(env, view, props, sidechatId, mainId);
+        },
+        onFocus(props) {
+            if (!props.instance) return;
+            activateSidechat(mainIdFor(props), props.instance);
+        },
+        onClose(props) {
+            if (!props.instance) return;
+            const mainId = mainIdFor(props);
+            if (activeSidechat.get(mainId) === props.instance) {
+                activeSidechat.delete(mainId);
+            }
+            if (activeSidechatId === props.instance) {
+                activeSidechatId = "";
+            }
+            changed.Fire();
         },
     });
 });

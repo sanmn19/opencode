@@ -100,7 +100,7 @@ pub(super) fn finish(
                 }
             }
             let is_forced = |idx: usize, s: &NavSession| {
-                selected_key == Some(s.key.as_ref()) || requests.contains_key(&idx) || status_of(idx, s) == Status::Working
+                s.sidechat || selected_key == Some(s.key.as_ref()) || requests.contains_key(&idx) || status_of(idx, s) == Status::Working
             };
             let window_since = match date {
                 // An open date section lists all of it; a closed one only what must show.

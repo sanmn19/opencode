@@ -92,7 +92,7 @@ impl PickerHost for App {
         }
         let (is_subagent, current_agent) = match rune::Tracked::untracked(&self.route) {
             Route::Session { id, .. } => match self.session_untracked(id) {
-                Some(info) => (info.parent.is_some(), Some(info.agent.as_str())),
+                Some(info) => (info.is_subagent(), Some(info.agent.as_str())),
                 None => (false, None),
             },
             _ => (false, None),
@@ -378,7 +378,7 @@ impl App {
         if event.kind == SelectedKind::Model && event.has_durable {
             self.composer_ext.pickers.clear_switched(sid);
         }
-        let is_subagent = !self.settings.show_agent && self.session(sid).is_some_and(|s| s.parent.is_some());
+        let is_subagent = !self.settings.show_agent && self.session(sid).is_some_and(|s| s.is_subagent());
         let agent_enabled = self.agent_enabled_for(is_subagent, Some(event.durable.agent.as_str()));
         let visible = matches!(&*self.route, Route::Session { id, .. } if id == sid)
             || self.subagent_page().is_some_and(|i| i.id == sid);

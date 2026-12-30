@@ -17,7 +17,7 @@ use crate::{SubagentModel, SubagentsHost, open_parent, run_clock, run_time, subt
 /// The open page's session when it's a subagent's.
 pub fn subagent_page(host: &dyn SubagentsHost) -> Option<&SessionInfo> {
     let id = host.active_session_id()?;
-    host.session_info(id).filter(|i| i.parent.is_some())
+    host.session_info(id).filter(|i| i.is_subagent())
 }
 
 /// The write that sends `prompt` to `session`, a subagent's as any other.
@@ -76,7 +76,7 @@ fn bar_w(s: &str) -> f32 {
 /// status icon, status & duration, agent, provider / model & variant, and `Main session` (`Esc`).
 /// Only what is known shows, with one `·` separator between neighbours.
 pub fn status_line<H: SubagentsHost + 'static>(host: &H, p: &Pal, id: &str) -> Option<El> {
-    if host.session_info(id).is_none_or(|i| i.parent.is_none()) {
+    if host.session_info(id).is_none_or(|i| !i.is_subagent()) {
         return None;
     }
     let back = build_back_shell(p, host.shows_esc_keycap()).on_press(|s: &mut H, tx: &mut Tx| back_to_parent(s, tx));
@@ -130,7 +130,7 @@ fn model_view(p: &Pal, m: SubagentModel) -> (El, f32) {
 }
 
 fn build_status_line(host: &dyn SubagentsHost, p: &Pal, id: &str, back: El) -> Option<El> {
-    let info = host.session_info(id).filter(|i| i.parent.is_some())?;
+    let info = host.session_info(id).filter(|i| i.is_subagent())?;
     let running = subtree_running(host, id);
     // A clean run stays as quiet as the rest of the bar; a failed one is red and an interrupted
     // one amber, its mark and word both, as the timeline marks them.

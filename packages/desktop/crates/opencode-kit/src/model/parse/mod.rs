@@ -44,7 +44,13 @@ pub fn parse_session(p: &Value) -> SessionInfo {
         agent: intern_agent_opt(p["agent"].as_str().unwrap_or("")),
         created: i(&p["time"]["created"]),
         outcome,
-        cold: SessionCold::pack(revert, custom_outcome, archived, parse_fork_source(&p["fork"])),
+        cold: SessionCold::pack(
+            revert,
+            custom_outcome,
+            archived,
+            parse_fork_source(&p["fork"]),
+            p["metadata"]["sidechat"].as_bool() == Some(true),
+        ),
         browser: BrowserGrant::of(&p["permissions"]),
     }
 }

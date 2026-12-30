@@ -121,7 +121,7 @@ pub(super) fn must_show(
         }
         // Break cycles defensively before recursing.
         cache[idx] = Some(false);
-        let direct = requests.contains_key(&idx) || input.selected.as_deref() == Some(input.sessions[idx].key.as_ref());
+        let direct = input.sessions[idx].sidechat || requests.contains_key(&idx) || input.selected.as_deref() == Some(input.sessions[idx].key.as_ref());
         let v = direct
             || children
                 .get(&idx)

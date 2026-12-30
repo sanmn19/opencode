@@ -269,6 +269,8 @@ const setup = Effect.gen(function* () {
     db,
     bus,
     session,
+    store,
+    context,
     instructions: yield* instructionBuiltIns.load(),
     instances: Instance.Service.of({
       provide: () =>
@@ -559,6 +561,74 @@ it.effect(
       expect(requests).toEqual([])
       expect(yield* durableState(db, sessionID)).toEqual(before)
       expect(yield* usageState(db, sessionID)).toEqual(usageBefore)
+    }),
+  { timeout: 15_000 },
+)
+
+it.effect(
+  "includes the parent's settled history for a side chat child",
+  () =>
+    Effect.gen(function* () {
+      requests.length = 0
+      instruction = "Initial context"
+      const { db, bus, instructions, session, store, context, instances } = yield* setup
+      yield* InstructionState.prepare(db, bus, instructions, sessionID)
+      const parentUser = SessionMessage.ID.create()
+      yield* bus.publish(SessionEvent.InboxEnqueued, {
+        sessionID,
+        inboxID: parentUser,
+        item: { type: "user", payload: { text: "Parent question" }, delivery: "steer" },
+      })
+      yield* bus.publish(SessionEvent.InboxDelivered, { sessionID, inboxID: parentUser })
+      const parentReply = SessionMessage.ID.create()
+      yield* bus.publish(SessionEvent.Step.Started, {
+        sessionID,
+        assistantMessageID: parentReply,
+        agent: Agent.ID.make("build"),
+        model: { id: ID.make("generate-model"), providerID: Provider.ID.make("test") },
+        started: 0,
+      })
+      yield* bus.publish(SessionEvent.Text.Started, { sessionID, assistantMessageID: parentReply, ordinal: 0 })
+      yield* bus.publish(SessionEvent.Text.Ended, {
+        sessionID,
+        assistantMessageID: parentReply,
+        ordinal: 0,
+        text: "Parent answer",
+      })
+
+      const childID = SessionSchema.ID.make("ses_sidechat_generate")
+      yield* db
+        .insert(SessionTable)
+        .values({
+          id: childID,
+          project_id: session.projectID!,
+          parent_id: sessionID,
+          slug: "sidechat-test",
+          directory: session.location.directory,
+          title: "Side chat",
+          version: "test",
+          agent: Agent.ID.make("build"),
+          metadata: { sidechat: true },
+        })
+        .run()
+        .pipe(Effect.orDie)
+      yield* InstructionState.prepare(db, bus, instructions, childID)
+      const child = yield* store.get(childID)
+      if (!child) return yield* Effect.die("Side chat session fixture missing")
+
+      yield* SessionGenerate.generate({ session: child, prompt: "Side follow-up" }).pipe(
+        Effect.provideService(Instance.Service, instances),
+      )
+
+      expect(userTexts(requests[0])).toEqual(["Parent question", "Side follow-up"])
+
+      const selection = yield* context.select(childID)
+      const loaded = yield* context.load(selection)
+      expect(
+        loaded.messages.flatMap((message) =>
+          message.type === "user" ? [message.text] : [],
+        ),
+      ).toEqual(["Parent question"])
     }),
   { timeout: 15_000 },
 )

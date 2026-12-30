@@ -128,7 +128,7 @@ impl SlashHost for App {
         let active_server = crate::servers::runtime::active(self);
         let picked_model = self.composer_ext.pickers.selections.get(scope).map(|s| &s.model);
         let session_meta = session_id.and_then(|id| self.session_untracked(id)).map(|s| {
-            (s.parent.is_some(), s.revert(), s.model.as_deref(), s.agent.as_str())
+            (s.is_subagent(), s.revert(), s.model.as_deref(), s.agent.as_str())
         });
         (
             crate::keymap::overrides::version(),

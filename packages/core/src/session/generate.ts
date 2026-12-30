@@ -18,6 +18,7 @@ import { canInline, userContent } from "./runner/to-llm-message.js"
 import { type AgentNotFoundError, AttachmentError, type SkillNotFoundError } from "./error.js"
 import { SessionHistory } from "./history.js"
 import { SessionModelRequest } from "./model-request.js"
+import { SessionSidechat } from "./sidechat.js"
 import { ModelRetry } from "../model-retry.js"
 import type { Model } from "../model.js"
 import { Tool } from "@opencode/schema/tool"
@@ -122,13 +123,19 @@ export const generate = Effect.fn("SessionGenerate.generate")(function* (input: 
             selection.instructions,
             model,
           )
+          const parent = selection.session.parentID
+          const parentHistory =
+            parent && SessionSidechat.isSidechat(selection.session)
+              ? yield* SessionHistory.preview(database.db, parent, selection.instructions, model).pipe(Effect.orDie)
+              : undefined
+          const messages = [...(parentHistory?.messages ?? []), ...history.messages]
           const transcript = SessionModelRequest.baseTranscript({
             agent: selection.agent.info,
             model,
             tools: selection.tools,
             initial: history.initial,
-            messages: history.messages,
-            attachmentPaths: yield* context.attachmentPaths(history.messages),
+            messages,
+            attachmentPaths: yield* context.attachmentPaths(messages),
           })
           const req = yield* context.request.generate({
             session: selection.session,

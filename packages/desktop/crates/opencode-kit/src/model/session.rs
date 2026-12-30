@@ -70,13 +70,15 @@ impl SessionRare {
 pub struct SessionCold {
     /// When the session was archived (`time.archived`).
     pub archived: OptTimestamp,
+    /// A continuing side chat under its parent (`metadata.sidechat`), not a subagent.
+    pub sidechat: bool,
     /// Staged revert boundary, fork source, and non-standard outcome fallback (`8 B` when `None`).
     pub rare: Option<Box<SessionRare>>,
 }
 
 impl SessionCold {
     pub const fn is_empty(&self) -> bool {
-        self.archived.is_none() && self.rare.is_none()
+        self.archived.is_none() && !self.sidechat && self.rare.is_none()
     }
 
     pub fn pack(
@@ -84,12 +86,13 @@ impl SessionCold {
         custom_outcome: Option<Box<str>>,
         archived: OptTimestamp,
         fork_source: OptParentId,
+        sidechat: bool,
     ) -> Option<Box<Self>> {
         let rare = SessionRare::pack(revert, custom_outcome, fork_source);
-        if archived.is_none() && rare.is_none() {
+        if archived.is_none() && !sidechat && rare.is_none() {
             None
         } else {
-            Some(Box::new(Self { archived, rare }))
+            Some(Box::new(Self { archived, sidechat, rare }))
         }
     }
 }
@@ -244,6 +247,18 @@ impl SessionInfo {
     #[inline]
     pub fn is_archived(&self) -> bool {
         self.archived().is_some()
+    }
+
+    /// A side chat is a child session shown under its parent, but behaves like a main chat.
+    #[inline]
+    pub fn is_sidechat(&self) -> bool {
+        self.cold.as_deref().is_some_and(|c| c.sidechat)
+    }
+
+    /// Whether this is a subagent's session (a child that isn't a side chat).
+    #[inline]
+    pub fn is_subagent(&self) -> bool {
+        self.parent.is_some() && !self.is_sidechat()
     }
 
     #[inline]

@@ -609,6 +609,13 @@ impl App {
             model: opencode_kit::model::intern_model_opt(opencode_kit::model::ModelRef::parse(&data["model"])),
             agent: opencode_kit::model::intern_agent_opt(data["agent"].as_str().unwrap_or("")),
             created,
+            cold: opencode_kit::model::SessionCold::pack(
+                None,
+                None,
+                opencode_kit::model::OptTimestamp::NONE,
+                opencode_kit::model::OptParentId::NONE,
+                data["metadata"]["sidechat"].as_bool() == Some(true),
+            ),
             browser: opencode_kit::model::BrowserGrant::of(&data["permissions"]),
             ..Default::default()
         });

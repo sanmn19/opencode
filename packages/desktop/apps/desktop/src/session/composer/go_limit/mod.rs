@@ -303,7 +303,7 @@ fn claim_tray(s: &mut App, session_id: &str, assistant_id: &str, created_ms: i64
 }
 
 fn show_failure(s: &mut App, session_id: &str, f: FailureRef<'_>) -> bool {
-    if s.session(session_id).is_some_and(|i| i.parent.is_some()) {
+    if s.session(session_id).is_some_and(|i| i.is_subagent()) {
         return false;
     }
     if f.ty != "provider.go-limit"
