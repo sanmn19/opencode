@@ -380,7 +380,6 @@ const schema: Omit<DatabaseMigration.Imperative, "id"> = {
           \`path\` text,
           \`title\` text,
           \`version\` text NOT NULL,
-          \`share_url\` text,
           \`summary_additions\` integer,
           \`summary_deletions\` integer,
           \`summary_files\` integer,

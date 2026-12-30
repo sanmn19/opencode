@@ -1,8 +1,8 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "6814a1c8-6a05-4747-aee2-8518bfc79597",
-  "prevIds": ["3fcebf04-5dcd-46fb-806e-30a1ea45c6a4"],
+  "id": "0e8b44ef-0920-4eed-941a-e9913d388f63",
+  "prevIds": ["6814a1c8-6a05-4747-aee2-8518bfc79597"],
   "ddl": [
     {
       "name": "account_state",
@@ -2453,16 +2453,6 @@
       "default": null,
       "generated": null,
       "name": "version",
-      "entityType": "columns",
-      "table": "session_v2"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "share_url",
       "entityType": "columns",
       "table": "session_v2"
     },

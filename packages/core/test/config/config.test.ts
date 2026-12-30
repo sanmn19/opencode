@@ -467,19 +467,19 @@ describe("Config", () => {
             PayloadUUID: "00000000-0000-0000-0000-000000000000",
             PayloadVersion: 1,
             _manualProfile: true,
-            share: "disabled",
+            update: "disable",
           }),
         ),
       ),
-    ).toEqual({ share: "disabled" })
+    ).toEqual({ update: "disable" })
   })
 
   test("reads the Config value from reg.exe output", () => {
     expect(
       ConfigHost.parseRegistryConfig(
-        '\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\opencode\r\n    Config    REG_SZ    {\r\n  "share": "disabled"\r\n}\r\n\r\n',
+        '\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\opencode\r\n    Config    REG_SZ    {\r\n  "update": "disable"\r\n}\r\n\r\n',
       ),
-    ).toBe('{\r\n  "share": "disabled"\r\n}')
+    ).toBe('{\r\n  "update": "disable"\r\n}')
     expect(ConfigHost.parseRegistryConfig("")).toBeUndefined()
   })
 
@@ -2122,7 +2122,6 @@ describe("Config", () => {
                 default_agent: "reviewer",
                 autoupdate: false,
                 snapshot: false,
-                autoshare: true,
                 permission: {
                   bash: "ask",
                   edit: { "*.md": "allow", "*": "deny" },
@@ -2210,7 +2209,6 @@ describe("Config", () => {
             expect(documents[0]?.info.default_agent).toBe("reviewer")
             expect(documents[0]?.info.update).toBe("disable")
             expect(documents[0]?.info.snapshots).toBe(false)
-            expect(documents[0]?.info.share).toBe("auto")
             expect(documents[0]?.info.permissions).toEqual([
               { action: "shell", resource: "*", effect: "ask" },
               { action: "edit", resource: "*.md", effect: "allow" },

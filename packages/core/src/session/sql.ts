@@ -45,7 +45,6 @@ export const SessionTable = sqliteTable(
     path: pathColumn(),
     title: text(),
     version: text().notNull(),
-    share_url: text(),
     summary_additions: integer(),
     summary_deletions: integer(),
     summary_files: integer(),

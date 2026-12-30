@@ -148,7 +148,6 @@ type NextSession = {
   readonly path: string | null
   readonly title: string | null
   readonly version: string
-  readonly share_url: string | null
   readonly summary_additions: number | null
   readonly summary_deletions: number | null
   readonly summary_files: number | null
@@ -183,7 +182,6 @@ const NEXT_SESSION_COLUMNS = {
   path: "nullable",
   title: "nullable",
   version: "required",
-  share_url: "nullable",
   summary_additions: "nullable",
   summary_deletions: "nullable",
   summary_files: "nullable",
@@ -675,13 +673,13 @@ export function run(
                   .run()
               yield* tx.run(sql`
                   INSERT OR IGNORE INTO session_v2 (
-                    id, project_id, workspace_id, parent_id, slug, directory, path, title, version, share_url,
+                    id, project_id, workspace_id, parent_id, slug, directory, path, title, version,
                     summary_additions, summary_deletions, summary_files, summary_diffs, metadata, cost,
                     tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write,
                     revert, permission, agent, model, time_created, time_updated, time_compacting, time_archived
                   )
                   SELECT
-                    id, ${owner?.project.id ?? projectID}, workspace_id, parent_id, slug, ${directory}, ${owner?.path ?? nextID.path}, title, version, share_url,
+                    id, ${owner?.project.id ?? projectID}, workspace_id, parent_id, slug, ${directory}, ${owner?.path ?? nextID.path}, title, version,
                     summary_additions, summary_deletions, summary_files, summary_diffs, metadata, cost,
                     tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write,
                     revert, NULL, agent, model, time_created, time_updated, time_compacting, time_archived
@@ -912,14 +910,14 @@ function importNextDatabase(
               yield* tx.run(sql`
                 INSERT INTO session_v2 (
                   id, project_id, workspace_id, parent_id, fork_session_id, fork_boundary, slug, directory,
-                  path, title, version, share_url, summary_additions, summary_deletions, summary_files,
+                  path, title, version, summary_additions, summary_deletions, summary_files,
                   summary_diffs, metadata, cost, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read,
                   tokens_cache_write, revert, permission, agent, model, time_created, time_updated, time_compacting,
                   time_archived, time_suspended
                 ) VALUES (
                   ${session.id}, ${projectID}, ${session.workspace_id}, ${session.parent_id},
                   ${session.fork_session_id}, ${session.fork_boundary}, ${session.slug}, ${session.directory},
-                  ${session.path}, ${session.title}, ${session.version}, ${session.share_url},
+                  ${session.path}, ${session.title}, ${session.version},
                   ${session.summary_additions}, ${session.summary_deletions}, ${session.summary_files},
                   ${session.summary_diffs}, ${session.metadata}, ${session.cost}, ${session.tokens_input},
                   ${session.tokens_output}, ${session.tokens_reasoning}, ${session.tokens_cache_read},
