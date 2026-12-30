@@ -171,7 +171,7 @@ impl App {
     /// The open root session, which the session commands act on (a subagent's has no composer).
     pub(crate) fn open_root_session(&self) -> Option<String> {
         let id = self.active_session_id()?;
-        self.session(id).is_none_or(|i| i.parent.is_none()).then(|| id.to_owned())
+        self.session(id).is_none_or(|i| !i.is_subagent()).then(|| id.to_owned())
     }
 
     /// The open root session and whether it's archived (`archivable` / `unarchivable`,

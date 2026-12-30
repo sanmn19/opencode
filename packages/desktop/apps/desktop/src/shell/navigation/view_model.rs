@@ -77,10 +77,11 @@ impl FlattenCtx<'_> {
             return;
         };
         let view = saved.copied().unwrap_or_default();
+        let any_subagent = kids.iter().any(|&c| !self.input.sessions[c].sidechat);
         // A folded branch only lists paths to the selection and requests needing input.
         // Sort only those paths, even for a parent with hundreds of children.
         if under_fold || view.folded() {
-            if !under_fold {
+            if !under_fold && any_subagent {
                 out[pos].subagents = Some(if kids.iter().copied().any(self.listed_below) { view } else { SubagentView::FoldedAll });
             }
             let mut forced: Vec<_> = kids.iter().copied().filter(|&c| self.must_show[c]).collect();
@@ -98,10 +99,14 @@ impl FlattenCtx<'_> {
         let kept = if expanded { &all } else { &preview };
         if kept.is_empty() {
             // Finished children leave the preview, but remain reachable from their parent.
-            out[pos].subagents = Some(SubagentView::FoldedAll);
+            if any_subagent {
+                out[pos].subagents = Some(SubagentView::FoldedAll);
+            }
             return;
         }
-        out[pos].subagents = Some(view);
+        if any_subagent {
+            out[pos].subagents = Some(view);
+        }
         for &child in kept {
             self.push_node(child, depth + 1, Some(pos), false, out);
         }
@@ -128,26 +133,28 @@ impl FlattenCtx<'_> {
 
 pub fn project(input: &ViewInput, settings: &NavigationSettings) -> ListView {
     let n = input.sessions.len();
-    let requests = family_requests(&input.sessions, settings.subagents);
+    let has_sidechat = input.sessions.iter().any(|s| s.sidechat);
+    let family = settings.subagents || has_sidechat;
+    let requests = family_requests(&input.sessions, family);
     let needs_you = |idx: usize| requests.contains_key(&idx);
     let is_hidden = |s: &NavSession| s.hidden || super::hide::is_hidden_until_reply(s, s.hidden_at);
     let status_of = |idx: usize, s: &NavSession| requests.get(&idx).map_or(s.status, |r| r.kind);
-    let listed = |s: &NavSession| settings.subagents || s.parent_id.is_none();
+    let listed = |s: &NavSession| settings.subagents || s.parent_id.is_none() || s.sidechat;
 
-    let need_by_key = settings.subagents || !input.pins.is_empty();
+    let need_by_key = family || !input.pins.is_empty();
     let by_key: FxHashMap<&str, usize> = if need_by_key {
         input.sessions.iter().enumerate().map(|(i, s)| (&*s.key, i)).collect()
     } else {
         FxHashMap::default()
     };
 
-    let ancestors = if settings.subagents {
+    let ancestors = if family {
         resolve_ancestors(&input.sessions, &by_key, &is_hidden)
     } else {
         Vec::new()
     };
     let eff_archived = |idx: usize, s: &NavSession| -> bool {
-        if s.parent_id.is_none() || !settings.subagents {
+        if s.parent_id.is_none() || !family {
             s.archived
         } else {
             let anc = ancestors[idx];
@@ -155,7 +162,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings) -> ListView {
         }
     };
     let eff_hidden = |idx: usize, s: &NavSession| -> bool {
-        if s.parent_id.is_none() || !settings.subagents {
+        if s.parent_id.is_none() || !family {
             is_hidden(s)
         } else {
             is_hidden(s) || ancestors[idx].hidden
@@ -165,7 +172,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings) -> ListView {
         if needs_you(idx) {
             return true;
         }
-        if settings.subagents && s.parent_id.is_some() && ancestors[idx].missing {
+        if family && s.parent_id.is_some() && ancestors[idx].missing {
             return false;
         }
         !eff_archived(idx, s) && !eff_hidden(idx, s)
@@ -180,7 +187,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings) -> ListView {
         let is_listed = listed(s);
         let is_active = active(idx, s);
         let is_sel = selected_key == Some(s.key.as_ref());
-        let orphan_subagent = settings.subagents && s.parent_id.is_some() && ancestors[idx].missing;
+        let orphan_subagent = family && s.parent_id.is_some() && ancestors[idx].missing;
         if is_listed && !orphan_subagent && (is_active || settings.archived) {
             base_count += 1;
         }
@@ -204,7 +211,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings) -> ListView {
 
     let mut parent_idx: Vec<Option<usize>> = vec![None; n];
     let mut children: FxHashMap<usize, Vec<usize>> = FxHashMap::default();
-    if settings.subagents {
+    if family {
         let mut pkey = String::new();
         for (idx, s) in input.sessions.iter().enumerate() {
             let Some(oz) = zones[idx] else { continue };
@@ -257,7 +264,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings) -> ListView {
         let s = &input.sessions[idx];
         if s.parent_id.is_some() {
             let direct_forced = requests.contains_key(&idx) || selected_key == Some(s.key.as_ref());
-            let locally_hidden = settings.subagents
+            let locally_hidden = family
                 && !eff_archived(idx, s)
                 && is_hidden(s)
                 && !ancestors[idx].missing

@@ -297,6 +297,7 @@ pub(crate) fn ancestors_here<'a>(s: &'a App, id: &'a str) -> impl Iterator<Item 
         len += 1;
         if len < seen.len() {
             let parent = match s.session_untracked(cur) {
+                Some(info) if info.is_sidechat() => None,
                 Some(info) => info.parent.as_deref(),
                 None => known_parent_here(s, cur),
             };

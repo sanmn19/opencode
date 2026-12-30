@@ -221,7 +221,7 @@ impl App {
     pub fn has_composer(&self) -> bool {
         match &*self.route {
             Route::Draft(_) => true,
-            Route::Session { id, .. } => self.session(id).is_none_or(|i| i.parent.is_none()),
+            Route::Session { id, .. } => self.session(id).is_none_or(|i| !i.is_subagent()),
             Route::Home | Route::Automations => false,
         }
     }

@@ -54,6 +54,21 @@ map_visitor!('de, WireLocation, WireLocation(InternedDir::EMPTY), |map| {
 });
 
 #[derive(Default)]
+struct WireSidechatMetadata(bool);
+
+map_visitor!('de, WireSidechatMetadata, WireSidechatMetadata(false), |map| {
+    let mut sidechat = false;
+    while let Some(k) = map.next_key::<KeyStr<'de>>()? {
+        if &*k == "sidechat" {
+            sidechat = map.next_value::<Atom<'de>>()?.as_bool() == Some(true);
+        } else {
+            map.next_value::<IgnoredAny>()?;
+        }
+    }
+    Ok(WireSidechatMetadata(sidechat))
+});
+
+#[derive(Default)]
 struct WireRevert(Option<Box<str>>);
 
 map_visitor!('de, WireRevert, WireRevert(None), |map| {
@@ -193,6 +208,7 @@ struct SessionFields {
     custom_outcome: Option<Box<str>>,
     revert: Option<Box<str>>,
     fork_source: OptParentId,
+    sidechat: bool,
     browser: BrowserGrant,
 }
 
@@ -212,6 +228,7 @@ impl Default for SessionFields {
             custom_outcome: None,
             revert: None,
             fork_source: OptParentId::NONE,
+            sidechat: false,
             browser: BrowserGrant::Free,
         }
     }
@@ -268,7 +285,7 @@ impl SessionFields {
                 self.fork_source = super::parse_fork_source(&map.next_value::<serde_json::Value>()?);
             }
             "metadata" => {
-                map.next_value::<IgnoredAny>()?;
+                self.sidechat = map.next_value::<WireSidechatMetadata>()?.0;
             }
             "permissions" => {
                 self.browser = map.next_value::<WirePermissions>()?.0;
@@ -296,7 +313,7 @@ impl SessionFields {
             agent: self.agent,
             created: self.time.created,
             outcome: self.outcome,
-            cold: SessionCold::pack(self.revert, self.custom_outcome, self.time.archived, self.fork_source),
+            cold: SessionCold::pack(self.revert, self.custom_outcome, self.time.archived, self.fork_source, self.sidechat),
             browser: self.browser,
         }
     }

@@ -174,7 +174,7 @@ pub(super) fn session_body(s: &App, p: &Pal, id: &str, page_key: &'static str, w
     // once `goal` is running, settling `{ output: null }` never changes the timeline or pills;
     // while dormant, waking it only needs `dormant::want_now` until the VM starts and bumps
     // `composer_surfaces_ver`.
-    let child = s.session_untracked(id).is_some_and(|i| i.parent.is_some());
+    let child = s.session_untracked(id).is_some_and(|i| i.is_subagent());
     let plugins_untracked = rune::Tracked::untracked(&s.plugins);
     let dormant_goal_wake = !plugins_untracked.is_builtin_plugin("goal")
         && !plugins_untracked.is_disabled("goal")
@@ -597,7 +597,7 @@ pub(crate) fn story_header(s: &App, p: &Pal) -> El {
 #[cfg(any(not(target_arch = "wasm32"), feature = "web-preview"))]
 pub(crate) fn story_composer(s: &App, p: &Pal) -> El {
     let Route::Session { id, .. } = &*s.route else { return composer_dock(s, p) };
-    let pills = if s.session(id).is_some_and(|i| i.parent.is_some()) { Vec::new() } else { pills(s, p, id) };
+    let pills = if s.session(id).is_some_and(|i| i.is_subagent()) { Vec::new() } else { pills(s, p, id) };
     col().key("session")
         .w_full()
         .children((!pills.is_empty()).then(|| col().key("activity").w_full().center().px(DOCK_SIDE).pb(8.0)

@@ -1,11 +1,11 @@
 #:schema ../plugin.schema.json
 id = "btw"
 name = "BTW"
-version = "0.2.0"
+version = "0.3.0"
 contract = "1.0"
-description = "Side questions: /btw asks the session's model a one-shot question in a tab of its own, without adding to the conversation"
+description = "Side chats: /btw opens a continuing side conversation under the main chat, without adding to the main conversation"
 entry = "init.js"
 
 [[stores]]
-name = "chats"
+name = "compose"
 scope = "session"

@@ -85,6 +85,16 @@ pub trait QuoteHost: opencode_kernel::AppEnv {
     /// Live look-and-feel knobs (used for the quote editor's side-switch glide spring).
     fn knobs(&self) -> &Knobs;
 
+    /// Whether main chat `session` can quote a selection into its side chat.
+    fn can_quote_in_side_chat(&self, _session: &str) -> bool {
+        false
+    }
+
+    /// Opens main chat `session`'s side chat with `selected` quoted in its composer.
+    fn quote_in_side_chat(&mut self, _session: &str, _selected: &str, _tx: &mut Tx) {
+        let _ = (_session, _selected, _tx);
+    }
+
     /// Whether quoting without a comment should move focus to the composer.
     fn auto_focus_composer(&self, tx: &Tx) -> bool {
         !session_view::style::touch_controls() || tx.by_keys()

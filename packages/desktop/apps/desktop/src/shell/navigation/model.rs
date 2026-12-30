@@ -142,6 +142,8 @@ pub struct NavSession {
     pub archived: bool,
     pub hidden: bool,
     pub hidden_at: Option<i64>,
+    /// A side chat under its parent (behaves as a main chat, not a subagent).
+    pub sidechat: bool,
 }
 
 impl Clone for NavSession {
@@ -167,6 +169,7 @@ impl Clone for NavSession {
             archived: self.archived,
             hidden: self.hidden,
             hidden_at: self.hidden_at,
+            sidechat: self.sidechat,
         }
     }
 }

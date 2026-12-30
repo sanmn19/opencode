@@ -99,7 +99,7 @@ impl QuoteHost for App {
 
     fn quote_session(&self) -> Option<&str> {
         let Route::Session { id, .. } = &*self.route else { return None };
-        let child = self.session_untracked(id).is_some_and(|i| i.parent.is_some());
+        let child = self.session_untracked(id).is_some_and(|i| i.is_subagent());
         (!child && !self.kernel.slots.get(&crate::add_menu::ADD_MENU).shell() && !self.settings_open()).then_some(id.as_str())
     }
 
@@ -128,6 +128,14 @@ impl QuoteHost for App {
             && (pane_matches(crate::panels::SessionPane::Side) || pane_matches(crate::panels::SessionPane::Split)
                 || self.active_file_tab().is_some_and(|(s, p)| s == session && p.as_deref() == Some(path)));
         in_side || (self.bottom_open() && pane_matches(crate::panels::SessionPane::Bottom))
+    }
+
+    fn can_quote_in_side_chat(&self, session: &str) -> bool {
+        !self.narrow() && self.session_untracked(session).is_some_and(|i| i.parent.is_none())
+    }
+
+    fn quote_in_side_chat(&mut self, _session: &str, selected: &str, tx: &mut Tx) {
+        crate::plugin_host::run_slash(self, "btw.quote", selected, tx);
     }
 
     fn quote_session_busy(&self) -> bool {

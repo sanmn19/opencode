@@ -263,7 +263,7 @@ pub fn open_child(host: &mut dyn SubagentsHost, parent: &str, child: &str, title
 
 /// The open session is a subagent's, with the session that started it known.
 pub fn has_parent(host: &dyn SubagentsHost) -> bool {
-    host.active_session_id().and_then(|id| host.session_info(id)).is_some_and(|s| s.parent.is_some())
+    host.active_session_id().and_then(|id| host.session_info(id)).is_some_and(|s| s.is_subagent())
 }
 
 /// Navigates from a subagent's session back to the session that started it.

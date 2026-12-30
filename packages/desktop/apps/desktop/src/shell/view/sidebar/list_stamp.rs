@@ -141,13 +141,13 @@ fn refresh_parked_nav_bounds(
         s.checkout.with_parked_nav(key, |link, _, _, _, _| {
             link.with_nav_data(|_, sessions, recent_page, running, requests, pending, inboxes, _| {
                 for info in sessions {
-                    if include_subagents || info.parent.is_none() {
+                    if include_subagents || info.parent.is_none() || info.is_sidechat() {
                         out.activity.push(recent_page.time(info));
                     }
                 }
                 if let Some(arch) = archives.get(key) {
                     for info in &arch.list {
-                        if include_subagents || info.parent.is_none() {
+                        if include_subagents || info.parent.is_none() || info.is_sidechat() {
                             out.activity.push(recent_page.time(info));
                         }
                     }
@@ -368,7 +368,7 @@ pub(crate) fn stamp(s: &App, surface: NavSurface) -> (u8, u64, u64) {
                 sessions
                     .iter()
                     .enumerate()
-                    .filter(|(_, i)| include_subagents || i.parent.is_none())
+                    .filter(|(_, i)| include_subagents || i.parent.is_none() || i.is_sidechat())
                     .map(|(i, _)| i),
             );
             if cache.order.capacity() > cache.order.len().saturating_mul(2).saturating_add(64) {

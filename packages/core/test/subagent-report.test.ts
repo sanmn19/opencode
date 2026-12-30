@@ -84,6 +84,33 @@ describe("SubagentReport settlement", () => {
     }),
   )
 
+  it.effect("keeps a side chat child quiet", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const parent = sessionID("ses_sidechat_parent")
+      const child = sessionID("ses_sidechat_child")
+      yield* seedSessions(database, [parent])
+      yield* seedSessions(database, [child], {
+        parent_id: parent,
+        agent: "build",
+        title: "Side chat",
+        metadata: { sidechat: true },
+      })
+
+      const scope = yield* Scope.make()
+      yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
+      const context = yield* buildExecution(scope, replies(database, child, "Side answer"))
+      const execution = Context.get(context, SessionExecution.Service)
+
+      yield* execution.wake(child)
+      yield* execution.awaitIdle(child)
+      yield* execution.awaitIdle(parent)
+
+      expect(yield* claims(database)).toEqual({ [parent]: false, [child]: false })
+      expect(yield* SessionInbox.list(database.db, parent)).toEqual([])
+    }),
+  )
+
   it.effect("keeps an automation run's child quiet unless the parent followed up through a Job", () =>
     Effect.gen(function* () {
       const database = yield* Database.Service

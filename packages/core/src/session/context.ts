@@ -43,6 +43,7 @@ import { SessionMessage } from "./message.js"
 import { SessionModelRequest } from "./model-request.js"
 import { SessionRunnerModel } from "./runner/model.js"
 import { SessionSchema } from "./schema.js"
+import { SessionSidechat } from "./sidechat.js"
 import { SessionStore } from "./store.js"
 import { ThinkingSignature } from "./thinking-signature.js"
 import { SessionBlob } from "./blob.js"
@@ -214,7 +215,12 @@ const layer = Layer.effect(
       const mode = {
         full,
         agents: codeModeAgents,
-        ...(full && replFlag ? { repl: true, ...(session.parentID !== undefined ? { subagent: true } : {}) } : {}),
+        ...(full && replFlag
+          ? {
+              repl: true,
+              ...(session.parentID !== undefined && !SessionSidechat.isSidechat(session) ? { subagent: true } : {}),
+            }
+          : {}),
       }
       const available = modelTools({ model: policyModel, websearch: hasWebSearch, fullCodeMode: mode.full })
       const delegate =
@@ -284,7 +290,15 @@ const layer = Layer.effect(
     const load = Effect.fn("SessionContext.load")(function* (selection: Selection) {
       const model = yield* resolveModel(selection.session, { kind: "primary", agent: selection.agent.id })
       const history = yield* SessionHistory.entriesForRunner(db, selection.session.id, selection.instructions, model)
-      const messages = history.entries.map((entry) => entry.message)
+      const parent = selection.session.parentID
+      const parentHistory =
+        parent && SessionSidechat.isSidechat(selection.session)
+          ? yield* SessionHistory.preview(db, parent, selection.instructions, model).pipe(Effect.orDie)
+          : undefined
+      const messages = [
+        ...(parentHistory?.messages ?? []),
+        ...history.entries.map((entry) => entry.message),
+      ]
       return {
         session: selection.session,
         agent: selection.agent,

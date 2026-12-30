@@ -1790,6 +1790,7 @@
   "session.queue.undoShell": "Leave shell mode before undoing a queued prompt",
   "session.quote.actions": "Quote selection",
   "session.quote.add": "Quote",
+  "session.quote.addSideChat": "Quote in side chat",
   "session.quote.addComment": "Add comment",
   "session.quote.addWithComment": "Quote and comment",
   "session.quote.addWithoutComment": "Quote without comment",

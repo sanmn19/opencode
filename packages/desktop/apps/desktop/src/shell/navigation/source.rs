@@ -416,6 +416,7 @@ fn collect_server<'a>(
                 && c.nav.archived == archived
                 && c.nav.hidden == hidden
                 && c.nav.hidden_at == hidden_at
+                && c.nav.sidechat == info.is_sidechat()
             {
                 sessions.push(Rc::clone(&c.nav));
                 continue;
@@ -427,6 +428,7 @@ fn collect_server<'a>(
                 directory: c.nav.directory.share(), project_id: c.nav.project_id.clone(),
                 project_name: Rc::clone(&c.nav.project_name), branch, detached, worktree: c.nav.worktree.clone(),
                 running_children, status: st, request_since, run_since, activity, archived, hidden, hidden_at,
+                sidechat: info.is_sidechat(),
             });
             c.nav = Rc::clone(&updated);
             sessions.push(updated);
@@ -471,6 +473,7 @@ fn collect_server<'a>(
             directory: info.directory.share(),
             project_id, project_name, branch: branch_str.map(Rc::from), detached, worktree,
             running_children, status: st, request_since, run_since, activity, archived, hidden, hidden_at,
+            sidechat: info.is_sidechat(),
         });
         sc.by_id.insert(
             info.id.clone(),
