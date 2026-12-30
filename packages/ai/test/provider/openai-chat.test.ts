@@ -484,7 +484,7 @@ describe("OpenAI Chat route", () => {
     }),
   )
 
-  it.effect("maps the xAI Chat prompt cache key to conversation affinity header only", () =>
+  it.effect("omits the xAI Chat conversation affinity header", () =>
     ai
       .generate(
         ai.request({
@@ -500,9 +500,8 @@ describe("OpenAI Chat route", () => {
           dynamicResponse((input) =>
             Effect.gen(function* () {
               const web = yield* HttpClientRequest.toWeb(input.request).pipe(Effect.orDie)
-              expect(web.headers.get("x-grok-conv-id")).toBe("session_123")
+              expect(web.headers.get("x-grok-conv-id")).toBeNull()
               const body = decodeJson(yield* Effect.promise(() => web.text()))
-              // Chat uses the header; prompt_cache_key is Responses-only.
               expect(ProviderShared.isRecord(body) ? body.prompt_cache_key : undefined).toBeUndefined()
               return input.respond(sseEvents(deltaChunk({}, "stop")), {
                 headers: { "content-type": "text/event-stream" },

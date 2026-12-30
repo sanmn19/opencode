@@ -818,8 +818,7 @@ const lowerOptions = (request: LLMRequest, supportsStore: boolean, hasActiveTool
   // OpenAI rejects `parallel_tool_calls` unless tools are present.
   const parallelToolCalls = hasActiveTools ? resolveParallelToolCalls(request, options) : undefined
   // Default off: strict providers 400 on unknown body fields, so only send
-  // the key where compatibility explicitly allows it. Header-based affinity
-  // (x-session-affinity, x-grok-conv-id, ...) is unaffected.
+  // the key where compatibility explicitly allows it.
   const cacheKey =
     (ProviderShared.acceptsAffinity(request.model) ?? false) ? ProviderShared.promptCacheKey(request) : undefined
   return {

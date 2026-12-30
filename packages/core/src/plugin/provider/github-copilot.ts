@@ -12,7 +12,6 @@ import { Model } from "../../model.js"
 import { Agent } from "../../agent.js"
 import { define } from "@opencode/plugin/effect/plugin"
 import { Provider } from "../../provider.js"
-import { SessionAffinity } from "../../session/affinity.js"
 import type { Session } from "@opencode/schema/session"
 import { SharedCache } from "../../shared-cache.js"
 import { activeCredential, credentialSettings } from "./credential-settings.js"
@@ -362,7 +361,6 @@ export const GithubCopilotPlugin = define({
             .pipe(Effect.orElseSucceed(() => undefined))
           const interaction = interactionType(evt.kind, session?.parentID !== undefined)
           evt.headers["X-Interaction-Type"] = interaction
-          evt.headers["X-Interaction-Id"] = session ? SessionAffinity.get(session) : evt.sessionID
           if (interaction !== "conversation-agent") evt.headers["x-initiator"] = "agent"
           const route = routes.get(evt.sessionID)
           if (route?.token && route.model === evt.model.id) evt.headers["Copilot-Session-Token"] = route.token
@@ -619,7 +617,6 @@ export function utilityTitle(
           "X-GitHub-Api-Version": apiVersion,
           "Openai-Intent": "conversation-edits",
           "X-Interaction-Type": "agent-session-name-generation",
-          "X-Interaction-Id": request.sessionID,
           "x-initiator": "agent",
         },
         body: JSON.stringify({

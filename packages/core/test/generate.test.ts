@@ -222,25 +222,14 @@ resolverIt.effect("resolves dynamic models with their catalog metadata", () =>
   }),
 )
 
-testEffect(Layer.empty).effect("attributes each stateless completion without creating a stored session", () =>
+testEffect(Layer.empty).effect("completes stateless generations without a session", () =>
   Effect.gen(function* () {
-    const sessions: string[] = []
+    const headers: Array<string | undefined> = []
     const http = Layer.succeed(
       HttpClient.HttpClient,
       HttpClient.make((request) =>
         Effect.sync(() => {
-          const session = request.headers["x-opencode-session"]
-          if (!session)
-            return HttpClientResponse.fromWeb(
-              request,
-              Response.json(
-                {
-                  error: { type: "MissingSessionID", message: "Session ID is required" },
-                },
-                { status: 400 },
-              ),
-            )
-          sessions.push(session)
+          headers.push(request.headers["x-opencode-session"])
           return HttpClientResponse.fromWeb(
             request,
             new Response(
@@ -273,9 +262,7 @@ testEffect(Layer.empty).effect("attributes each stateless completion without cre
         Generate.layer.pipe(Layer.provide(Layer.mergeAll(App.layer(), resolver, native, models, aiHttp(http)))),
       ),
     )
-    expect(sessions).toHaveLength(2)
-    expect(sessions[0]).toStartWith("ses_")
-    expect(sessions[1]).not.toBe(sessions[0])
+    expect(headers).toEqual([undefined, undefined])
   }),
 )
 

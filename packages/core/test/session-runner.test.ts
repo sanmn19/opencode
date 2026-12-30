@@ -6068,17 +6068,11 @@ describe("SessionRunnerLLM", () => {
     expect(userTexts(s.requests[0])).toEqual(["Run committed promotion"])
   })
 
-  scenario("adds session correlation headers to model requests", function* (s) {
+  scenario("omits session correlation headers from model requests", function* (s) {
     yield* s.runPrompt("Run correlated request")
 
     expect(s.requests[0]?.http?.headers).toEqual({
-      "x-opencode-session-id": sessionID,
-      "x-session-affinity": sessionID,
-      "X-Session-Id": sessionID,
       "User-Agent": App.useragent(App.make()),
-      "x-opencode-project": Project.ID.global,
-      "x-opencode-session": sessionID,
-      "x-opencode-client": "opencode",
     })
   })
 
@@ -6093,13 +6087,8 @@ describe("SessionRunnerLLM", () => {
       .pipe(Effect.orDie)
     yield* s.runPrompt("Run child request")
 
-    expect(s.requests[0]?.http?.headers).toMatchObject({
-      "x-opencode-session-id": sessionID,
-      "x-opencode-parent-session-id": parentID,
-      "x-session-affinity": parentID,
-      "X-Session-Id": parentID,
-      "x-parent-session-id": parentID,
-      "x-opencode-session": parentID,
+    expect(s.requests[0]?.http?.headers).toEqual({
+      "User-Agent": App.useragent(App.make()),
     })
     expect(s.requests[0]?.affinity).toBe(parentID)
   })

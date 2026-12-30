@@ -1547,16 +1547,15 @@ fn vercel_gateway_lowers_options_effort_and_preserves_explicit_affinity_header()
     assert_eq!(r_eff.body["cache_ttl"], json!("1h"));
     assert_eq!(r_eff.body["cache_anchor_items"], json!(1));
     assert!(!r_eff.body.contains_key("providerOptions"));
-    assert_eq!(
+    assert!(
         r_eff
             .http_request
             .headers
             .get("x-session-affinity")
-            .map(String::as_str),
-        Some("opaque-session")
+            .is_none()
     );
 
-    // Explicit provider header takes precedence over computed per-request affinity header (TS parity).
+    // Explicit provider headers are preserved.
     let gw_override = vercel_ai_gateway::VercelAiGateway::from_env()
         .api_key("fixture")
         .header("x-session-affinity", "explicit-affinity");
@@ -1916,7 +1915,7 @@ async fn venice_preserves_opaque_reasoning_incomplete_prefix_errors_and_cache_us
 // =============================================================================
 
 #[test]
-fn xai_responses_options_sampling_compaction_and_chat_affinity() {
+fn xai_responses_options_sampling_compaction_and_chat_headers() {
     let client = compiler();
     let model = xai::Xai::from_env().api_key("test").model("grok-4.6");
 
@@ -1975,13 +1974,12 @@ fn xai_responses_options_sampling_compaction_and_chat_affinity() {
         .compile_request(&Request::prompt(xai_chat, "Hello").affinity("conv-42"))
         .unwrap();
     assert_eq!(chat_comp.protocol, "openai-chat");
-    assert_eq!(
+    assert!(
         chat_comp
             .http_request
             .headers
             .get("x-grok-conv-id")
-            .map(String::as_str),
-        Some("conv-42")
+            .is_none()
     );
 }
 
