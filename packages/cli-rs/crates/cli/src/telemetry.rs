@@ -373,12 +373,8 @@ mod tests {
 
     #[test]
     fn other_crates_need_info_and_the_client_follows_the_level() {
-        let logger = Logger::new(Options {
-            level: LevelFilter::Trace,
-            dir: None,
-            channel: "local".into(),
-            print: false,
-        });
+        let logger =
+            Logger::new(Options { level: LevelFilter::Trace, dir: None, channel: "local".into(), print: false });
         let enabled = |level, target| logger.enabled(&Metadata::builder().level(level).target(target).build());
         assert!(enabled(Level::Trace, "opencode_service::connect"));
         assert!(!enabled(Level::Debug, "reqwest::connect"));
