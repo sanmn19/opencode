@@ -33,7 +33,6 @@ and `clippy.toml` forbids calling `url`'s parsers anywhere else:
   and the row cuts it at its end;
 - an ACP resource or link whose URI has a non-ASCII host is treated as an unparsable URI: its
   name comes from the last path segment, and an embedded text resource is labelled with the URI;
-- an OTLP endpoint (`OTEL_EXPORTER_OTLP_ENDPOINT`) with a non-ASCII host exports nothing;
 - a redirect whose `Location` has a non-ASCII host fails the request with the message above,
   where Bun's `fetch` follows it to the punycode host. Requests follow redirects in
   `opencode_api::transport::fetch`, which resolves `Location` with `join_url`; `clippy.toml`

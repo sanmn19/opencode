@@ -94,12 +94,10 @@ fn logged_args(args: &[String]) -> Vec<&str> {
 }
 
 fn exit(result: error::Result<()>) -> ExitCode {
-    let code = match result {
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => ExitCode::from(output::fail(error)),
-    };
-    telemetry::flush();
-    code
+    }
 }
 
 // Child servers inherit the print-logs setting.

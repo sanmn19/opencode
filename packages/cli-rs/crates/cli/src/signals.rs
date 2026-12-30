@@ -15,14 +15,7 @@ static SHUTDOWN: OnceLock<Arc<Shutdown>> = OnceLock::new();
 pub fn install() {
     let shutdown = SHUTDOWN
         .get_or_init(|| {
-            Shutdown::new(
-                DEADLINE,
-                Arc::new(|code| {
-                    crate::telemetry::flush();
-                    std::process::exit(code)
-                }),
-                Arc::new(Mutex::new(std::io::stderr())),
-            )
+            Shutdown::new(DEADLINE, Arc::new(|code| std::process::exit(code)), Arc::new(Mutex::new(std::io::stderr())))
         })
         .clone();
     let hangup = {

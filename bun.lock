@@ -898,8 +898,6 @@
     "@pierre/diffs": "1.6.1",
     "@pierre/highlights": "0.2.0",
     "@playwright/test": "1.60.0",
-    "@sentry/solid": "10.71.0",
-    "@sentry/vite-plugin": "5.4.0",
     "@solid-primitives/event-listener": "2.4.6",
     "@solid-primitives/media": "2.3.6",
     "@solid-primitives/resize-observer": "2.2.0",
