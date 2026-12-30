@@ -98,7 +98,6 @@ fn exit(result: error::Result<()>) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => ExitCode::from(output::fail(error)),
     };
-    telemetry::flush();
     code
 }
 

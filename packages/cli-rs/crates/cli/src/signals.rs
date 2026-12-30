@@ -17,10 +17,7 @@ pub fn install() {
         .get_or_init(|| {
             Shutdown::new(
                 DEADLINE,
-                Arc::new(|code| {
-                    crate::telemetry::flush();
-                    std::process::exit(code)
-                }),
+                Arc::new(|code| std::process::exit(code)),
                 Arc::new(Mutex::new(std::io::stderr())),
             )
         })

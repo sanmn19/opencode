@@ -16,19 +16,12 @@ use crate::args::{PluginArgs, PluginCommand};
 use crate::output::Exit;
 
 pub fn run(_context: &Context, args: &PluginArgs) -> error::Result<()> {
-    // The TypeScript binary replaces this process, or runs beside it, so this process's queued records go first.
     match &args.command {
         None => crate::help::print(&["plugin"]),
         Some(PluginCommand::Types { dir }) => types(dir.as_deref()),
         Some(PluginCommand::Check { target: Some(target) }) if is_local_plugin(target) => check(Path::new(target)),
-        Some(PluginCommand::Add) => {
-            crate::telemetry::flush();
-            add()
-        }
-        Some(_) => {
-            crate::telemetry::flush();
-            Err(delegate::forward().into())
-        }
+        Some(PluginCommand::Add) => add(),
+        Some(_) => Err(delegate::forward().into()),
     }
 }
 

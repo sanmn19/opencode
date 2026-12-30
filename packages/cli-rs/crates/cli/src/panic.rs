@@ -22,7 +22,6 @@ pub fn install() {
             Some(path) => eprintln!("opencode-native {info}\nThe backtrace is in {}", path.display()),
             None => eprintln!("opencode-native {info}\n{backtrace}"),
         }
-        crate::telemetry::flush();
         std::process::exit(101);
     }));
 }

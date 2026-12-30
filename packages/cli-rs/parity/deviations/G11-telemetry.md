@@ -1,14 +1,9 @@
-# G11: OpenTelemetry and log files
+# G11: Log files
 
-TypeScript: with `OTEL_EXPORTER_OTLP_ENDPOINT` set, the CLI exports logs to `/v1/logs` and traces (Effect spans,
-the AI SDK's spans) to `/v1/traces`. Log records go to the shared file in `<data>/log` in batches written about
-once a second.
+Both clients write logs only to the shared file in `<data>/log`.
 
 Rust:
 
-- Logs only. The client has no spans to export, so nothing goes to `/v1/traces`.
-- The exporter posts once per batch with no retry of transient failures. A failed post drops records for 60 s, as
-  Effect's exporter does after its retries.
 - Each record is appended to the log file at once, one write per line, instead of in batches.
 - Debug and trace records of third-party crates (HTTP, TLS) are left out at every level; the client's own crates
   follow `--log-level`.
