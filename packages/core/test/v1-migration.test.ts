@@ -50,7 +50,6 @@ const session = (
   path: null,
   title: "Test",
   version: "1",
-  share_url: null,
   summary_additions: null,
   summary_deletions: null,
   summary_files: null,
