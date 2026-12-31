@@ -729,5 +729,14 @@
   "rune.settings.server.stopped.description": "Start {{server}} to view and change its settings.",
   "rune.settings.server.starting.title": "Connecting to {{server}}…",
   "rune.settings.server.starting.description": "{{server}} is starting. Its settings will appear here once it is ready.",
-  "rune.sidebar.unsentDraft": "Unsent draft"
+  "rune.sidebar.unsentDraft": "Unsent draft",
+  "rune.ask.close": "Close",
+  "rune.ask.failed": "Couldn't get an answer. Try again.",
+  "rune.ask.followUpPlaceholder": "Ask a follow-up...",
+  "rune.ask.placeholder": "Ask about this...",
+  "rune.ask.send": "Send",
+  "rune.ask.thinking": "Thinking…",
+  "rune.ask.title": "Ask",
+  "session.quote.ask": "Ask",
+  "session.quote.ask.help": "Ask about this selection"
 }

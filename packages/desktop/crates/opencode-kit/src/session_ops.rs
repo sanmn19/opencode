@@ -53,6 +53,19 @@ impl Server {
         self.write_within("PATCH", &format!("/api/session/{session}"), Some(serde_json::json!({ "title": title })), timeout).map(|_| ())
     }
 
+    /// Generates transient text from `session`'s context without adding to its history
+    /// (`POST /api/session/:id/generate`).
+    pub fn generate_session(&self, session: &str, prompt: &str) -> Result<String, WireError> {
+        let path = format!("/api/session/{session}/generate");
+        let body = serde_json::json!({ "prompt": prompt });
+        let v = self.write_within("POST", &path, Some(body), Duration::from_secs(120))?;
+        let data = v.get("data").unwrap_or(&v);
+        data.get("text")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| WireError::new("POST", &path, WireKind::Shape("no generated text in reply".into())))
+    }
+
     /// `worktree.remove`: deletes the worktree `directory` of `project`, waiting up to 60 s when
     /// non-forced (`WORKSPACE_DELETE_TIMEOUT_MS`) or 120 s when forced (`WORKSPACE_REMOVE_TIMEOUT_MS`).
     pub fn remove_worktree_force(&self, project: &str, directory: &str, force: bool) -> Result<(), WireError> {
