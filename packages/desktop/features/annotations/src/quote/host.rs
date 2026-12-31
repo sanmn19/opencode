@@ -95,6 +95,16 @@ pub trait QuoteHost: opencode_kernel::AppEnv {
         let _ = (_session, _selected, _tx);
     }
 
+    /// Whether plugin panel `key` is visible for `session` and can quote its selection.
+    fn panel_quote_visible(&self, _session: &str, _key: &str) -> bool {
+        false
+    }
+
+    /// Quotes `selected` panel text into the visible side chat's composer.
+    fn quote_panel_selection(&mut self, _selected: &str, _tx: &mut Tx) {
+        let _ = (_selected, _tx);
+    }
+
     /// Whether quoting without a comment should move focus to the composer.
     fn auto_focus_composer(&self, tx: &Tx) -> bool {
         !session_view::style::touch_controls() || tx.by_keys()

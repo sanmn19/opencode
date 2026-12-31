@@ -138,6 +138,14 @@ impl QuoteHost for App {
         crate::plugin_host::run_slash(self, "btw.quote", selected, tx);
     }
 
+    fn panel_quote_visible(&self, session: &str, key: &str) -> bool {
+        self.active_session_id() == Some(session) && key.starts_with("btw:") && self.side_tab_visible(key)
+    }
+
+    fn quote_panel_selection(&mut self, selected: &str, tx: &mut Tx) {
+        crate::plugin_host::run_slash(self, "btw.quote", selected, tx);
+    }
+
     fn quote_session_busy(&self) -> bool {
         matches!(&*self.route, Route::Session { id, .. } if self.busy(id))
     }
