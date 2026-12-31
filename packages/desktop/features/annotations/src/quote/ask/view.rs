@@ -163,6 +163,8 @@ fn compose_view<H: QuoteHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>, c: &Comp
             .wrap_anywhere()
             .max_lines(4)
             .dir(rune::Direction::Auto)
+            .selectable(true)
+            .selection_color(p.timeline_selection)
             .pl(12.0)
             .shrink()
             .min_w(0.0)
@@ -204,8 +206,6 @@ fn compose_view<H: QuoteHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>, c: &Comp
             .transition(Transition::none())
             .motion(Spring::NONE)
             .preserve_focus_on_press(true)
-            .keeps_text_selection()
-            .on_press(|_: &mut H| {})
             .child(preview)
             .child(input_row),
     )
@@ -289,6 +289,8 @@ fn chat_view<H: QuoteHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>, chat: &Chat
             .wrap()
             .wrap_anywhere()
             .dir(rune::Direction::Auto)
+            .selectable(true)
+            .selection_color(p.timeline_selection)
             .pl(10.0)
             .shrink()
             .min_w(0.0)
@@ -389,8 +391,6 @@ fn chat_view<H: QuoteHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>, chat: &Chat
             .elevate(p.floating)
             .clip_soft(0.0)
             .preserve_focus_on_press(true)
-            .keeps_text_selection()
-            .on_press(|_: &mut H| {})
             .child(header)
             .child(body)
             .child(composer)
@@ -412,6 +412,7 @@ fn message_row<H: QuoteHost + 'static>(
         Role::Assistant => {
             let md = Markdown::new(m.text.clone())
                 .key(format!("ask-reply-{thread_id}-{index}"))
+                .selectable(true)
                 .on_link_tx(|s: &mut H, url: &str, tx: &mut Tx| s.open_ask_link(url, tx))
                 .render(style);
             col().key(format!("ask-answer-{thread_id}-{index}")).w_full().child(md)
@@ -433,7 +434,16 @@ fn user_bubble(p: &Pal, thread_id: u64, suffix: &str, body: &str, inner_w: f32) 
                 .py(7.0)
                 .radius(10.0)
                 .fill(p.layer2)
-                .child(text(body.to_owned()).font(BODY).color(p.text).wrap().wrap_anywhere().dir(rune::Direction::Auto)),
+                .child(
+                    text(body.to_owned())
+                        .font(BODY)
+                        .color(p.text)
+                        .wrap()
+                        .wrap_anywhere()
+                        .dir(rune::Direction::Auto)
+                        .selectable(true)
+                        .selection_color(p.timeline_selection),
+                ),
         )
 }
 

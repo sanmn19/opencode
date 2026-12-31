@@ -589,6 +589,7 @@ impl App {
     /// authoritative `SessionInfo` (`packages/client/src/solid/data.ts:901-905` calls `session.sync`).
     fn apply_created(&mut self, ty: &str, data: &Value, sid: &str, now: i64) -> bool {
         if ty != "session.created" || sid.is_empty() { return false; }
+        if data["metadata"]["askThread"].as_bool() == Some(true) { return false; }
         let Some(parent) = data["parentID"].as_str().filter(|p| !p.is_empty()) else { return false };
         crate::shell::navigation::subagents::note(self, parent, true);
         if let Some(idx) = self.session_index(sid) {

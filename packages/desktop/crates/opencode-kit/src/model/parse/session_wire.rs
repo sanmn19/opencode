@@ -54,18 +54,23 @@ map_visitor!('de, WireLocation, WireLocation(InternedDir::EMPTY), |map| {
 });
 
 #[derive(Default)]
-struct WireSidechatMetadata(bool);
+struct WireSessionMetadata {
+    sidechat: bool,
+    ask_thread: bool,
+}
 
-map_visitor!('de, WireSidechatMetadata, WireSidechatMetadata(false), |map| {
-    let mut sidechat = false;
+map_visitor!('de, WireSessionMetadata, WireSessionMetadata::default(), |map| {
+    let mut metadata = WireSessionMetadata::default();
     while let Some(k) = map.next_key::<KeyStr<'de>>()? {
-        if &*k == "sidechat" {
-            sidechat = map.next_value::<Atom<'de>>()?.as_bool() == Some(true);
-        } else {
-            map.next_value::<IgnoredAny>()?;
+        match &*k {
+            "sidechat" => metadata.sidechat = map.next_value::<Atom<'de>>()?.as_bool() == Some(true),
+            "askThread" => metadata.ask_thread = map.next_value::<Atom<'de>>()?.as_bool() == Some(true),
+            _ => {
+                map.next_value::<IgnoredAny>()?;
+            }
         }
     }
-    Ok(WireSidechatMetadata(sidechat))
+    Ok(metadata)
 });
 
 #[derive(Default)]
@@ -209,6 +214,7 @@ struct SessionFields {
     revert: Option<Box<str>>,
     fork_source: OptParentId,
     sidechat: bool,
+    ask_thread: bool,
     browser: BrowserGrant,
 }
 
@@ -229,6 +235,7 @@ impl Default for SessionFields {
             revert: None,
             fork_source: OptParentId::NONE,
             sidechat: false,
+            ask_thread: false,
             browser: BrowserGrant::Free,
         }
     }
@@ -285,7 +292,9 @@ impl SessionFields {
                 self.fork_source = super::parse_fork_source(&map.next_value::<serde_json::Value>()?);
             }
             "metadata" => {
-                self.sidechat = map.next_value::<WireSidechatMetadata>()?.0;
+                let metadata = map.next_value::<WireSessionMetadata>()?;
+                self.sidechat = metadata.sidechat;
+                self.ask_thread = metadata.ask_thread;
             }
             "permissions" => {
                 self.browser = map.next_value::<WirePermissions>()?.0;
@@ -332,6 +341,11 @@ map_visitor!('de, WireSessionRaw, WireSessionRaw(SessionFields::default()), |map
 fn decode_session_seq<'de, A: SeqAccess<'de>>(seq: &mut A) -> Result<Vec<SessionInfo>, A::Error> {
     let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0));
     while let Some(WireSessionRaw(fields)) = seq.next_element::<WireSessionRaw>()? {
+        // Hidden Ask-thread agent sessions are implementation detail: keep them out of the
+        // app's session list, sidebar, switcher, and side-chat tab picker.
+        if fields.ask_thread {
+            continue;
+        }
         out.push(fields.finish());
     }
     out.shrink_to_fit();

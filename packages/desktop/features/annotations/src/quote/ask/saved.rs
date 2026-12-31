@@ -128,6 +128,7 @@ pub fn encode(list: &[Thread]) -> Value {
                 "messages": messages,
                 "layout": encode_layout(&t.layout),
                 "created": t.created,
+                "session": t.session_id,
             })
         })
         .collect();
@@ -177,6 +178,7 @@ pub fn decode(v: &Value) -> Vec<Thread> {
                 status: Status::Ready,
                 layout,
                 created: t.get("created").and_then(Value::as_i64).unwrap_or(0),
+                session_id: t.get("session").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned),
             })
         })
         .collect();
