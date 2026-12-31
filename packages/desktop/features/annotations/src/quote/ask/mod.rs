@@ -16,6 +16,7 @@ mod view;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use rune::machine::{Attempt, Seq};
 use rune::{TextEdit, Tx, Waker};
@@ -149,6 +150,14 @@ pub struct Compose {
     pub draft: TextEdit,
 }
 
+/// Where a thread's message list stood, kept in memory while its card is hidden by a tab switch.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ScrollMemo {
+    pub offset: f32,
+    /// The list was at its bottom, so returning should stick to the bottom again.
+    pub at_bottom: bool,
+}
+
 /// One persisted thread's open chat card and its follow-up field.
 pub struct Chat {
     pub session: String,
@@ -158,6 +167,8 @@ pub struct Chat {
     pub selection: Option<String>,
     /// Selected mini-thread excerpt attached to the next follow-up.
     pub follow_quote: Option<String>,
+    /// Last message-list scroll position, retained across tab switches.
+    pub scroll: Rc<Cell<Option<ScrollMemo>>>,
 }
 
 /// What the one ask surface currently shows: nothing, the initial question, or a thread.
@@ -170,16 +181,6 @@ pub enum Mode {
 impl Default for Mode {
     fn default() -> Self {
         Mode::Closed
-    }
-}
-
-impl Mode {
-    pub fn session(&self) -> Option<&str> {
-        match self {
-            Mode::Closed => None,
-            Mode::Compose(c) => Some(&c.session),
-            Mode::Chat(c) => Some(&c.session),
-        }
     }
 }
 
@@ -200,10 +201,12 @@ pub(crate) struct Reply {
     pub result: Result<String, String>,
 }
 
-/// Every session's ask threads and the one open ask surface.
+/// Every session's ask threads and the open ask surface each session keeps while the app runs.
 #[derive(Default)]
 pub struct Asks {
-    pub(crate) mode: Mode,
+    /// Each session's open ask surface (missing entry means closed). Kept across tab/session
+    /// switches until the user closes it or the app exits.
+    pub(crate) open: HashMap<String, Mode>,
     pub(crate) threads: HashMap<String, Vec<Thread>>,
     pub(crate) next_id: u64,
     pub(crate) seq: Seq,
@@ -224,10 +227,38 @@ impl Asks {
     pub fn estimated_bytes(&self) -> usize {
         use std::mem::size_of;
         let mut total = self
-            .threads
+            .open
             .capacity()
-            .saturating_mul(size_of::<(String, Vec<Thread>)>() + 1)
+            .saturating_mul(size_of::<(String, Mode)>() + 1)
             .saturating_add(self.spare.text.capacity());
+        for (session, mode) in &self.open {
+            total = total.saturating_add(session.capacity());
+            match mode {
+                Mode::Closed => {}
+                Mode::Compose(c) => {
+                    total = total
+                        .saturating_add(c.session.capacity())
+                        .saturating_add(c.quote.capacity())
+                        .saturating_add(c.draft.text.capacity())
+                        .saturating_add(c.marks.capacity().saturating_mul(size_of::<Mark>()));
+                    for m in &c.marks {
+                        total = total.saturating_add(m.path.capacity()).saturating_add(m.text.capacity());
+                    }
+                }
+                Mode::Chat(c) => {
+                    total = total
+                        .saturating_add(c.session.capacity())
+                        .saturating_add(c.draft.text.capacity())
+                        .saturating_add(c.selection.as_ref().map_or(0, |s| s.capacity()))
+                        .saturating_add(c.follow_quote.as_ref().map_or(0, |q| q.capacity()));
+                }
+            }
+        }
+        total = total.saturating_add(
+            self.threads
+                .capacity()
+                .saturating_mul(size_of::<(String, Vec<Thread>)>() + 1),
+        );
         for (sid, list) in &self.threads {
             total = total.saturating_add(sid.capacity()).saturating_add(list.capacity().saturating_mul(size_of::<Thread>()));
             for t in list {
@@ -249,26 +280,6 @@ impl Asks {
                 }
             }
         }
-        match &self.mode {
-            Mode::Closed => {}
-            Mode::Compose(c) => {
-                total = total
-                    .saturating_add(c.session.capacity())
-                    .saturating_add(c.quote.capacity())
-                    .saturating_add(c.draft.text.capacity())
-                    .saturating_add(c.marks.capacity().saturating_mul(size_of::<Mark>()));
-                for m in &c.marks {
-                    total = total.saturating_add(m.path.capacity()).saturating_add(m.text.capacity());
-                }
-            }
-            Mode::Chat(c) => {
-                total = total
-                    .saturating_add(c.session.capacity())
-                    .saturating_add(c.draft.text.capacity())
-                    .saturating_add(c.selection.as_ref().map_or(0, |s| s.capacity()))
-                    .saturating_add(c.follow_quote.as_ref().map_or(0, |q| q.capacity()));
-            }
-        }
         total
             .saturating_add(self.saved.estimated_bytes())
             .saturating_add(self.hits.try_borrow().map_or(0, |h| h.capacity().saturating_mul(size_of::<(u64, Vec<[f32; 4]>)>())))
@@ -280,6 +291,13 @@ impl Asks {
 
     pub(crate) fn thread_mut(&mut self, session: &str, id: u64) -> Option<&mut Thread> {
         self.threads.get_mut(session).and_then(|list| list.iter_mut().find(|t| t.id == id))
+    }
+
+    pub(crate) fn chat_mut(&mut self, session: &str) -> Option<&mut Chat> {
+        match self.open.get_mut(session) {
+            Some(Mode::Chat(c)) => Some(&mut **c),
+            _ => None,
+        }
     }
 }
 
@@ -297,7 +315,7 @@ pub fn marks(host: &dyn QuoteHost) -> Vec<rune::TextMark> {
     let q = host.quotes();
     let Some(session) = host.quote_session() else { return Vec::new() };
     let mut out = Vec::new();
-    if let Mode::Compose(c) = &q.ask.mode
+    if let Some(Mode::Compose(c)) = q.ask.open.get(session)
         && c.session == session
     {
         out.extend(c.marks.iter().map(Mark::to_text_mark));
@@ -361,7 +379,8 @@ fn open_compose(
     let mut draft = TextEdit::new("");
     draft.focused = true;
     let ask = &mut host.quotes_mut().ask;
-    ask.mode = Mode::Compose(Box::new(Compose { session, quote, marks, anchor, draft }));
+    let key = session.clone();
+    ask.open.insert(session, Mode::Compose(Box::new(Compose { session: key, quote, marks, anchor, draft })));
     ask.drag = BoxDrag::Idle;
     if !session_view::style::touch_controls() {
         host.set_composer_focused(false);
@@ -383,7 +402,17 @@ pub(crate) fn open_thread(host: &mut dyn QuoteHost, session: &str, id: u64, tx: 
         q.selection = None;
         *q.placed.borrow_mut() = None;
         q.step(quote_machine::Event::Reset, tx);
-        q.ask.mode = Mode::Chat(Box::new(Chat { session: session.to_owned(), thread: id, draft, selection: None, follow_quote: quote }));
+        q.ask.open.insert(
+            session.to_owned(),
+            Mode::Chat(Box::new(Chat {
+                session: session.to_owned(),
+                thread: id,
+                draft,
+                selection: None,
+                follow_quote: quote,
+                scroll: Rc::new(Cell::new(None)),
+            })),
+        );
         q.ask.drag = BoxDrag::Idle;
     }
     tx.clear_text_selection();
@@ -395,8 +424,9 @@ pub(crate) fn open_thread(host: &mut dyn QuoteHost, session: &str, id: u64, tx: 
 }
 
 pub fn close(host: &mut dyn QuoteHost, tx: &mut Tx) {
+    let Some(session) = host.quote_session().map(str::to_owned) else { return };
     let ask = &mut host.quotes_mut().ask;
-    ask.mode = Mode::Closed;
+    ask.open.remove(&session);
     ask.drag = BoxDrag::Idle;
     ask.box_rect.set([0.0; 4]);
     ask.box_local.set([0.0; 4]);
@@ -415,7 +445,7 @@ pub fn on_any_press(host: &mut dyn QuoteHost, button: rune::PointerButton, at: r
     let Some(session) = host.quote_session().map(str::to_owned) else { return false };
     let id = {
         let q = host.quotes();
-        if q.offered() || matches!(q.ask.mode, Mode::Compose(_)) {
+        if q.offered() || matches!(q.ask.open.get(&session), Some(Mode::Compose(_))) {
             return false;
         }
         let r = q.ask.box_rect.get();
@@ -431,7 +461,7 @@ pub fn on_any_press(host: &mut dyn QuoteHost, button: rune::PointerButton, at: r
                 .map(|(id, _)| *id)
         };
         let Some(id) = hit else { return false };
-        if matches!(&q.ask.mode, Mode::Chat(c) if c.thread == id) {
+        if matches!(q.ask.open.get(&session), Some(Mode::Chat(c)) if c.thread == id) {
             return false;
         }
         id
@@ -440,20 +470,10 @@ pub fn on_any_press(host: &mut dyn QuoteHost, button: rune::PointerButton, at: r
     true
 }
 
-/// Each frame: storage load/flush, in-flight answer landings, and closing a surface whose session
-/// is no longer shown.
+/// Each frame: storage load/flush and in-flight answer landings. Open surfaces stay per session
+/// across tab/session switches until closed or the app exits.
 pub fn poll(host: &mut dyn QuoteHost, _now: f64, tx: &mut Tx) -> bool {
     let mut changed = saved::poll(host);
-    let active = host.quote_session().map(str::to_owned);
-    let stale = host.quotes().ask.mode.session().is_some_and(|s| active.as_deref() != Some(s));
-    if stale {
-        let ask = &mut host.quotes_mut().ask;
-        ask.mode = Mode::Closed;
-        ask.drag = BoxDrag::Idle;
-        ask.box_rect.set([0.0; 4]);
-        ask.box_local.set([0.0; 4]);
-        changed = true;
-    }
     let pending: Vec<(String, u64, Attempt)> = host
         .quotes()
         .ask
@@ -505,8 +525,7 @@ fn apply_reply(host: &mut dyn QuoteHost, session: &str, thread_id: u64, child: O
         }
         Err(error) => {
             t.status = Status::Failed { error, question: question.clone(), quote: quote.clone() };
-            if let Mode::Chat(chat) = &mut ask.mode
-                && chat.session == session
+            if let Some(chat) = ask.chat_mut(session)
                 && chat.thread == thread_id
             {
                 if chat.draft.text.trim().is_empty() {
@@ -526,24 +545,36 @@ fn apply_reply(host: &mut dyn QuoteHost, session: &str, thread_id: u64, child: O
 
 /// Enter or a send click: creates a thread from compose, or sends a follow-up in the open thread.
 pub(crate) fn submit(host: &mut dyn QuoteHost, tx: &mut Tx) -> bool {
-    match &host.quotes().ask.mode {
-        Mode::Closed => false,
-        Mode::Compose(c) => {
+    let Some(session) = host.quote_session().map(str::to_owned) else { return false };
+    enum Send {
+        None,
+        Compose { quote: String, marks: Vec<Mark>, anchor: Option<ThreadAnchor>, question: String },
+        Chat { id: u64, question: String, follow_quote: Option<String> },
+    }
+    let send = match host.quotes().ask.open.get(&session) {
+        Some(Mode::Compose(c)) => {
             let question = c.draft.text.trim().to_owned();
             if question.is_empty() {
-                return false;
+                Send::None
+            } else {
+                Send::Compose { quote: c.quote.clone(), marks: c.marks.clone(), anchor: c.anchor.clone(), question }
             }
-            let (session, quote, marks, anchor) = (c.session.clone(), c.quote.clone(), c.marks.clone(), c.anchor.clone());
-            start_new(host, session, quote, marks, anchor, question, tx)
         }
-        Mode::Chat(c) => {
+        Some(Mode::Chat(c)) => {
             let question = c.draft.text.trim().to_owned();
             if question.is_empty() {
-                return false;
+                Send::None
+            } else {
+                Send::Chat { id: c.thread, question, follow_quote: c.follow_quote.clone().filter(|q| !q.trim().is_empty()) }
             }
-            let (session, id) = (c.session.clone(), c.thread);
-            let follow_quote = c.follow_quote.clone().filter(|q| !q.trim().is_empty());
-            let Some(t) = host.quotes().ask.thread(session.as_str(), id) else { return false };
+        }
+        _ => Send::None,
+    };
+    match send {
+        Send::None => false,
+        Send::Compose { quote, marks, anchor, question } => start_new(host, session, quote, marks, anchor, question, tx),
+        Send::Chat { id, question, follow_quote } => {
+            let Some(t) = host.quotes().ask.thread(&session, id) else { return false };
             if t.waiting() {
                 return false;
             }
@@ -553,7 +584,7 @@ pub(crate) fn submit(host: &mut dyn QuoteHost, tx: &mut Tx) -> bool {
                 let ask = &mut host.quotes_mut().ask;
                 let Some(t) = ask.thread_mut(&session, id) else { return false };
                 t.status = Status::Waiting { attempt, question: question.clone(), quote: follow_quote.clone() };
-                if let Mode::Chat(chat) = &mut ask.mode {
+                if let Some(chat) = ask.chat_mut(&session) {
                     chat.draft = TextEdit::new("");
                     chat.draft.focused = true;
                     chat.selection = None;
@@ -601,7 +632,17 @@ fn start_new(
             session_id: None,
         });
         ask.saved.touch(&session);
-        ask.mode = Mode::Chat(Box::new(Chat { session: session.clone(), thread: id, draft, selection: None, follow_quote: None }));
+        ask.open.insert(
+            session.clone(),
+            Mode::Chat(Box::new(Chat {
+                session: session.clone(),
+                thread: id,
+                draft,
+                selection: None,
+                follow_quote: None,
+                scroll: Rc::new(Cell::new(None)),
+            })),
+        );
         ask.drag = BoxDrag::Idle;
         id
     };
