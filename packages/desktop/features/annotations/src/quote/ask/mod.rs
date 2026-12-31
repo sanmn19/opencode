@@ -16,6 +16,7 @@ mod view;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use rune::machine::{Attempt, Seq};
 use rune::{TextEdit, Tx, Waker};
@@ -149,6 +150,14 @@ pub struct Compose {
     pub draft: TextEdit,
 }
 
+/// Where a thread's message list stood, kept in memory while its card is hidden by a tab switch.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ScrollMemo {
+    pub offset: f32,
+    /// The list was at its bottom, so returning should stick to the bottom again.
+    pub at_bottom: bool,
+}
+
 /// One persisted thread's open chat card and its follow-up field.
 pub struct Chat {
     pub session: String,
@@ -158,6 +167,8 @@ pub struct Chat {
     pub selection: Option<String>,
     /// Selected mini-thread excerpt attached to the next follow-up.
     pub follow_quote: Option<String>,
+    /// Last message-list scroll position, retained across tab switches.
+    pub scroll: Rc<Cell<Option<ScrollMemo>>>,
 }
 
 /// What the one ask surface currently shows: nothing, the initial question, or a thread.
@@ -391,7 +402,17 @@ pub(crate) fn open_thread(host: &mut dyn QuoteHost, session: &str, id: u64, tx: 
         q.selection = None;
         *q.placed.borrow_mut() = None;
         q.step(quote_machine::Event::Reset, tx);
-        q.ask.open.insert(session.to_owned(), Mode::Chat(Box::new(Chat { session: session.to_owned(), thread: id, draft, selection: None, follow_quote: quote })));
+        q.ask.open.insert(
+            session.to_owned(),
+            Mode::Chat(Box::new(Chat {
+                session: session.to_owned(),
+                thread: id,
+                draft,
+                selection: None,
+                follow_quote: quote,
+                scroll: Rc::new(Cell::new(None)),
+            })),
+        );
         q.ask.drag = BoxDrag::Idle;
     }
     tx.clear_text_selection();
@@ -613,7 +634,14 @@ fn start_new(
         ask.saved.touch(&session);
         ask.open.insert(
             session.clone(),
-            Mode::Chat(Box::new(Chat { session: session.clone(), thread: id, draft, selection: None, follow_quote: None })),
+            Mode::Chat(Box::new(Chat {
+                session: session.clone(),
+                thread: id,
+                draft,
+                selection: None,
+                follow_quote: None,
+                scroll: Rc::new(Cell::new(None)),
+            })),
         );
         ask.drag = BoxDrag::Idle;
         id

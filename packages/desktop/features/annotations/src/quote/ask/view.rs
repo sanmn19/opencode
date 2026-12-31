@@ -2,7 +2,10 @@
 //! thread's mini chat box (`ask-chat`): draggable header, close button, scrollable quoted passage
 //! and replies, follow-up field, width/corner resize handles.
 
-use rune::{Anim, Cx, Drag, El, Phase, SelectionChange, Spring, TextEdit, TextStyle, Transition, Tx, col, el, icon, row, text};
+use std::cell::Cell;
+use std::rc::Rc;
+
+use rune::{Anim, Cx, Drag, El, Phase, ScrollPos, SelectionChange, Spring, TextEdit, TextStyle, Transition, Tx, col, el, icon, row, text};
 use rune_kit::Markdown;
 use rune_theme_opencode::icons as ic;
 use session_view::composer::composer_fill;
@@ -12,7 +15,7 @@ use session_view::user_parts::OUTLINE_QUOTE;
 use super::super::QuoteHost;
 use super::super::editor::{compact_field_scroller, compact_input_field, preview_bar};
 use super::layout::{self, CHAT_MAX_H, CHAT_MIN_H, CHAT_MIN_W, CHAT_W, COMPOSE_W, GAP};
-use super::{Asks, BoxDrag, Chat, Compose, Message, Mode, Role, Status, Thread, close, submit};
+use super::{Asks, BoxDrag, Chat, Compose, Message, Mode, Role, ScrollMemo, Status, Thread, close, submit};
 
 /// 13 at 440 on the 20 pt compact line (`line-comment-v2-textarea`).
 const FIELD: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0).tracking(-0.04);
@@ -341,10 +344,38 @@ fn chat_view<H: QuoteHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>, chat: &Chat
             move |s: &mut H, change: &SelectionChange, tx: &mut Tx| on_chat_selection(s, thread_id, change, tx)
         })
         .children(content);
-    let body = session_view::scroller::scroller(format!("ask-chat-scroll-{}", thread.id))
+    let scroll_key = format!("ask-chat-scroll-{}", thread.id);
+    let restore = chat.scroll.get().filter(|memo| !memo.at_bottom);
+    let mount_key = scroll_key.clone();
+    let last_scroll = Rc::new(Cell::new(None::<ScrollMemo>));
+    let seen = Rc::clone(&last_scroll);
+    let memo = Rc::clone(&chat.scroll);
+    let viewport = col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .on_mount(move |_: &mut H, tx: &mut Tx| {
+            if let Some(saved) = restore {
+                tx.scroll_to_y(mount_key.clone(), saved.offset);
+            }
+            tx.live_only();
+        })
+        .on_scroll_offset(move |at: ScrollPos| {
+            seen.set(Some(ScrollMemo {
+                offset: at.offset[1],
+                at_bottom: at.max[1] <= 0.0 || at.offset[1] >= at.max[1] - 0.5,
+            }));
+        })
+        .on_unmount(move |_: &mut H, tx: &mut Tx| {
+            if let Some(saved) = last_scroll.get() {
+                memo.set(Some(saved));
+            }
+            tx.live_only();
+        });
+    let body = session_view::scroller::scroller(scroll_key)
         .stick_bottom()
         .bar(session_view::scroller::Bar::MenuScroll)
-        .build::<H>(p, col().w_full().grow(1.0).min_h(0.0), content_col);
+        .build::<H>(p, viewport, content_col);
 
     let waiting = thread.waiting();
     let field = field_element::<H>(s, p, &chat.draft, "ask-chat-field", opencode_i18n::t!("rune.ask.followUpPlaceholder"));
