@@ -268,29 +268,39 @@ fn relative_age(at_ms: i64, now_ms: i64) -> String {
 thread_local! {
     static ABS_CACHE: std::cell::RefCell<(i64, String, std::collections::HashMap<i64, String>)> =
         std::cell::RefCell::new((i64::MIN, String::new(), std::collections::HashMap::new()));
+    /// [`completed_label`]'s labels by completion minute, for one `now` minute and locale (as `ABS_CACHE`).
+    static COMPLETED_CACHE: std::cell::RefCell<(i64, String, std::collections::HashMap<i64, String>)> =
+        std::cell::RefCell::new((i64::MIN, String::new(), std::collections::HashMap::new()));
 }
 
 pub(super) fn rest_trim() {
-    ABS_CACHE.with(|c| {
-        if let Ok(mut g) = c.try_borrow_mut() {
-            g.2.clear();
-            g.2.shrink_to_fit();
-        }
-    });
+    for cache in [&ABS_CACHE, &COMPLETED_CACHE] {
+        cache.with(|c| {
+            if let Ok(mut g) = c.try_borrow_mut() {
+                g.2.clear();
+                g.2.shrink_to_fit();
+            }
+        });
+    }
 }
 
 pub(super) fn cache_bytes() -> usize {
-    ABS_CACHE.with(|c| {
-        c.try_borrow().map_or(0, |g| {
-            let map =
-                g.2.capacity()
-                    .saturating_mul(std::mem::size_of::<i64>() + std::mem::size_of::<String>() + 1);
-            let vals =
-                g.2.values()
-                    .fold(0usize, |a, s| a.saturating_add(s.capacity()));
-            g.1.capacity().saturating_add(map).saturating_add(vals)
+    [&ABS_CACHE, &COMPLETED_CACHE]
+        .into_iter()
+        .map(|cache| {
+            cache.with(|c| {
+                c.try_borrow().map_or(0, |g| {
+                    let map = g.2.capacity().saturating_mul(
+                        std::mem::size_of::<i64>() + std::mem::size_of::<String>() + 1,
+                    );
+                    let vals =
+                        g.2.values()
+                            .fold(0usize, |a, s| a.saturating_add(s.capacity()));
+                    g.1.capacity().saturating_add(map).saturating_add(vals)
+                })
+            })
         })
-    })
+        .fold(0usize, usize::saturating_add)
 }
 
 /// Sent-time tooltip on response duration (`SentTimeTooltip`, `message-content.tsx:130-163`, `opencode#67995`).
@@ -323,6 +333,59 @@ fn sent_time_tooltip(at_ms: i64, now_ms: i64) -> String {
         });
         format!("{rel} \u{00b7} {abs}")
     })
+}
+
+/// When the turn finished, formatted like a prompt's sent label (`sent_label`,
+/// `features/history/src/rewind/mod.rs`): "Today, 2:15 PM" or "Yesterday, …" by the local calendar,
+/// then "Nov 7, 2:15 PM" this year, then "Nov 7, 2025, 2:15 PM". `now` is the app's clock (ms),
+/// floored to its minute.
+fn completed_label(at_ms: i64, now_ms: i64) -> String {
+    let at_min = at_ms.div_euclid(60_000);
+    let now_min = now_ms.div_euclid(60_000);
+    let locale_info = opencode_i18n::locale();
+    let locale = locale_info.id();
+    COMPLETED_CACHE.with_borrow_mut(|(cached_min, cached_locale, map)| {
+        if *cached_min != now_min
+            || cached_locale != locale
+            || (map.len() >= 1024 && !map.contains_key(&at_min))
+        {
+            map.clear();
+            *cached_min = now_min;
+            if cached_locale != locale {
+                cached_locale.clear();
+                cached_locale.push_str(locale);
+            }
+        }
+        map.entry(at_min)
+            .or_insert_with(|| format_completed(at_ms, now_ms))
+            .clone()
+    })
+}
+
+fn format_completed(at_ms: i64, now_ms: i64) -> String {
+    use opencode_i18n::date::{self, Style};
+    let (at, now) = (
+        crate::turn_errors::moment(rune::LocalTime::at(at_ms)),
+        crate::turn_errors::moment(rune::LocalTime::at(now_ms)),
+    );
+    let days = now.days() - at.days();
+    // Today and Yesterday as `RelativeTimeFormat` names them, capitalised.
+    if let Some(day) = date::relative_day(-days).filter(|_| days >= 0) {
+        let mut word = day.chars();
+        let first = word
+            .next()
+            .map(|c| c.to_uppercase().collect::<String>())
+            .unwrap_or_default();
+        return format!("{first}{}, {}", word.as_str(), date::format(Style::Time, at));
+    }
+    date::format(
+        if at.year == now.year {
+            Style::MonthDayTime
+        } else {
+            Style::DateTime
+        },
+        at,
+    )
 }
 
 pub(super) struct TurnFooterFacts<'a> {
@@ -456,6 +519,9 @@ pub(super) fn build_reply_meta(
             false,
             None,
         ));
+    }
+    if let Some((done, _)) = facts.duration.filter(|&(done, _)| done > 0) {
+        items.push((completed_label(done, now_min.unwrap_or(0)), false, None));
     }
     items
 }
