@@ -18,6 +18,16 @@
 - Read `packages/desktop/AGENTS.md` before making changes inside `packages/desktop`.
 - Compiling `packages/cli` (`bun run build` / `bun run build:node`) embeds the Rune Web bundle from `packages/desktop/target/web`: build it first with `cd packages/desktop && pwsh scripts/web.ps1 -NoServe`, set `OPENCODE_WEB_DIR` to a prebuilt bundle, or pass `--skip-web-ui` for a headless CLI build.
 
+### Local fork — custom CLI bundle (required)
+
+- **Never** let `packages/desktop/apps/desktop/scripts/build-app.sh` bundle the stock npm `@opencode/cli-*` binary (`scripts/fetch-cli.mjs`). It lacks this fork's model-switcher, reasoning-effort, side-chat, and ask plugins, so the desktop app reports plain `vLLM` / drops the WARMIND effort variants.
+- Build the custom CLI from this checkout (use Bun 1.4.4; run from `packages/cli` or a worktree with installed `node_modules`):
+  ```sh
+  OPENCODE_VERSION=2.5.1 OPENCODE_CHANNEL=latest OPENCODE_TARGET=darwin-arm64 bun run script/build.ts --outdir=<out> --skip-web-ui --skip-install
+  ```
+- After building the desktop app, replace `Contents/Resources/opencode-cli` with that custom binary, write `2.5.1` to `Contents/Resources/opencode-cli.version`, then re-sign: `codesign --force --sign -` on the CLI binary and the `.app`, and verify with `codesign --verify --deep --strict`.
+- Keep `~/.local/bin/opencode-effort` on the same custom build, and keep the running managed service on `127.0.0.1:49374` at version `2.5.1`. The desktop app adopts a running service only when its version matches the bundled `opencode-cli.version`; a mismatched stock `2.7.0` bundle replaces the custom service and drops WARMIND/effort.
+
 ## TUI Stories
 
 - When a user asks for a TUI story, add a fixture-driven story under `packages/tui/src/feature-plugins/system/storybook` and register it in `index.tsx`.
