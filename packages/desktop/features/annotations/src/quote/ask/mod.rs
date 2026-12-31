@@ -1,12 +1,14 @@
-//! Asking about a selected timeline passage in a small floating chat: the selection's Ask action
-//! opens a compose box beside it; sending starts a persisted thread whose replies render inline,
-//! with follow-ups, a movable/resizable chat card, and the quoted text left highlighted and
-//! clickable in the timeline.
+//! Asking about a selected timeline or side-chat passage in a small floating chat: the
+//! selection's Ask action opens a compose box beside it; sending starts a persisted thread whose
+//! replies render inline, with follow-ups, a movable/resizable chat card, and the quoted text
+//! left highlighted and clickable again.
 //!
-//! Answers are transient model generations from the session's own context
-//! (`POST /api/session/:id/generate`): the main conversation is never modified. Threads are kept
-//! in the app database (`opencode.asks`, one row per session), alongside the marks that keep the
-//! quoted passage highlighted and the anchor boxes that make it clickable again.
+//! Each thread is backed by a hidden side-chat child agent session (`metadata.sidechat` +
+//! `metadata.askThread`): the child inherits the parent conversation as context and runs the
+//! normal agent loop, so tool calls and agent-to-agent messaging work while the parent
+//! conversation is never modified. Threads are kept in the app database (`opencode.asks`, one
+//! row per session), alongside the marks that keep the quoted passage highlighted and the anchor
+//! boxes that make it clickable again.
 
 mod layout;
 mod saved;
@@ -126,6 +128,8 @@ pub struct Thread {
     pub status: Status,
     pub layout: Layout,
     pub created: i64,
+    /// Hidden child agent session backing this thread (`metadata.askThread`).
+    pub session_id: Option<String>,
 }
 
 impl Thread {
@@ -186,6 +190,7 @@ pub enum BoxDrag {
 pub(crate) struct Reply {
     pub attempt: Attempt,
     pub thread: u64,
+    pub child: Option<String>,
     pub result: Result<String, String>,
 }
 
@@ -222,6 +227,7 @@ impl Asks {
             for t in list {
                 total = total
                     .saturating_add(t.quote.capacity())
+                    .saturating_add(t.session_id.as_ref().map_or(0, |s| s.capacity()))
                     .saturating_add(t.marks.capacity().saturating_mul(size_of::<Mark>()))
                     .saturating_add(t.messages.capacity().saturating_mul(size_of::<Message>()));
                 for m in &t.marks {
@@ -452,7 +458,7 @@ pub fn poll(host: &mut dyn QuoteHost, _now: f64, tx: &mut Tx) -> bool {
         if reply.attempt != attempt || reply.thread != thread_id {
             continue;
         }
-        apply_reply(host, &session, thread_id, reply.result, tx);
+        apply_reply(host, &session, thread_id, reply.child, reply.result, tx);
         tx.instant();
         changed = true;
     }
@@ -460,11 +466,18 @@ pub fn poll(host: &mut dyn QuoteHost, _now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-fn apply_reply(host: &mut dyn QuoteHost, session: &str, thread_id: u64, result: Result<String, String>, tx: &mut Tx) {
+fn apply_reply(host: &mut dyn QuoteHost, session: &str, thread_id: u64, child: Option<String>, result: Result<String, String>, tx: &mut Tx) {
     let ask = &mut host.quotes_mut().ask;
     let Some(t) = ask.thread_mut(session, thread_id) else { return };
     let Status::Waiting { question, .. } = &t.status else { return };
     let question = question.clone();
+    let mut session_changed = false;
+    if let Some(child) = child
+        && t.session_id.as_deref() != Some(child.as_str())
+    {
+        t.session_id = Some(child);
+        session_changed = true;
+    }
     match result {
         Ok(text) => {
             let first = t.messages.is_empty();
@@ -487,6 +500,9 @@ fn apply_reply(host: &mut dyn QuoteHost, session: &str, thread_id: u64, result: 
                 chat.draft.focused = true;
             }
         }
+    }
+    if session_changed {
+        ask.saved.touch(session);
     }
 }
 
@@ -512,7 +528,7 @@ pub(crate) fn submit(host: &mut dyn QuoteHost, tx: &mut Tx) -> bool {
             if t.waiting() {
                 return false;
             }
-            let (quote, history) = (t.quote.clone(), t.messages.clone());
+            let (quote, history, child) = (t.quote.clone(), t.messages.clone(), t.session_id.clone());
             let attempt = host.quotes_mut().ask.seq.next();
             {
                 let ask = &mut host.quotes_mut().ask;
@@ -523,8 +539,9 @@ pub(crate) fn submit(host: &mut dyn QuoteHost, tx: &mut Tx) -> bool {
                     chat.draft.focused = true;
                 }
             }
-            let prompt = build_prompt(&quote, &history, &question);
-            generate(host, id, attempt, &session, prompt);
+            let prompt = build_prompt(&quote, &history, &question, child.is_some());
+            let title = ask_title(&quote);
+            run_ask(host, id, attempt, &session, child, prompt, title);
             tx.scroll_to_bottom(format!("ask-chat-scroll-{id}"));
             tx.instant();
             true
@@ -542,7 +559,8 @@ fn start_new(
     tx: &mut Tx,
 ) -> bool {
     let attempt = host.quotes_mut().ask.seq.next();
-    let prompt = build_prompt(&quote, &[], &question);
+    let prompt = build_prompt(&quote, &[], &question, false);
+    let title = ask_title(&quote);
     let created = host.now_ms();
     let mut draft = TextEdit::new("");
     draft.focused = true;
@@ -559,13 +577,14 @@ fn start_new(
             status: Status::Waiting { attempt, question },
             layout: Layout::default(),
             created,
+            session_id: None,
         });
         ask.saved.touch(&session);
         ask.mode = Mode::Chat(Box::new(Chat { session: session.clone(), thread: id, draft }));
         ask.drag = BoxDrag::Idle;
         id
     };
-    generate(host, id, attempt, &session, prompt);
+    run_ask(host, id, attempt, &session, None, prompt, title);
     if !session_view::style::touch_controls() {
         host.set_composer_focused(false);
     }
@@ -573,9 +592,9 @@ fn start_new(
     true
 }
 
-fn generate(host: &mut dyn QuoteHost, thread_id: u64, attempt: Attempt, session: &str, prompt: String) {
+fn run_ask(host: &mut dyn QuoteHost, thread_id: u64, attempt: Attempt, parent: &str, child: Option<String>, prompt: String, title: String) {
     let server = host.live_server();
-    let session = session.to_owned();
+    let parent = parent.to_owned();
     let waker = host.quotes().ask.waker.clone();
     let latest = host
         .quotes_mut()
@@ -584,25 +603,56 @@ fn generate(host: &mut dyn QuoteHost, thread_id: u64, attempt: Attempt, session:
         .entry(thread_id)
         .or_insert_with(|| waker.map_or_else(rune::Latest::default, rune::Latest::new));
     latest.request((thread_id, attempt), move |(thread, attempt)| {
+        let mut child = child;
         let result = match server {
-            Some(server) => server.generate_session(&session, &prompt).map_err(|e| e.to_string()),
+            Some(server) => {
+                let id = match child.clone() {
+                    Some(id) => Some(id),
+                    None => match server.create_ask_session(&parent, &title) {
+                        Ok(id) => {
+                            child = Some(id.clone());
+                            Some(id)
+                        }
+                        Err(e) => return Reply { attempt, thread, child: None, result: Err(e.to_string()) },
+                    },
+                };
+                match id {
+                    Some(id) => server.run_ask_turn(&id, &prompt).map_err(|e| e.to_string()),
+                    None => Err("No mini agent session.".to_owned()),
+                }
+            }
             None => Err("Not connected to a server.".to_owned()),
         };
-        Reply { attempt, thread, result }
+        Reply { attempt, thread, child, result }
     });
 }
 
-/// The prompt handed to `session.generate`: the quoted passage, a bounded transcript of this
-/// thread's earlier turns, and the new question.
-pub(crate) fn build_prompt(quote: &str, history: &[Message], question: &str) -> String {
-    let mut out = String::with_capacity(quote.len() + question.len() + 256);
-    out.push_str("Answer the user's question about the quoted passage below. Use the conversation so far when it helps, and reply concisely in Markdown.\n\nQuoted passage:\n");
+fn ask_title(quote: &str) -> String {
+    let line = quote.lines().next().unwrap_or("").trim();
+    let mut snippet = String::new();
+    for (i, ch) in line.chars().enumerate() {
+        if i >= 60 {
+            snippet.push('…');
+            break;
+        }
+        snippet.push(ch);
+    }
+    if snippet.is_empty() { "Ask".to_owned() } else { format!("Ask: {snippet}") }
+}
+
+/// The prompt handed to a thread's hidden agent session: the quoted passage, its parent
+/// conversation context (loaded by the server from `metadata.sidechat`), tool/agent-messaging
+/// permission, and the new question. A thread migrated from the old transient-generation design
+/// carries its stored mini-thread history until its first child session is created.
+pub(crate) fn build_prompt(quote: &str, history: &[Message], question: &str, has_child: bool) -> String {
+    let mut out = String::with_capacity(quote.len() + question.len() + 320);
+    out.push_str("You are a mini Ask agent answering a question about the quoted passage below. The parent conversation is available above as context; use it when relevant. You may use tools, including agent_lookup and agent_message, to communicate with other agents when needed. Reply concisely in Markdown.\n\nQuoted passage:\n");
     for line in quote.split('\n') {
         out.push_str("> ");
         out.push_str(line);
         out.push('\n');
     }
-    if !history.is_empty() {
+    if !has_child && !history.is_empty() {
         let mut start = history.len();
         let mut used = 0usize;
         for (i, m) in history.iter().enumerate().rev() {
@@ -613,7 +663,7 @@ pub(crate) fn build_prompt(quote: &str, history: &[Message], question: &str) -> 
             used = used.saturating_add(len);
             start = i;
         }
-        out.push_str("\nConversation so far:\n");
+        out.push_str("\nEarlier in this mini thread:\n");
         for m in &history[start..] {
             out.push_str(match m.role {
                 Role::User => "User: ",

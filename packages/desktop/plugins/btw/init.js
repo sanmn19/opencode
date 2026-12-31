@@ -479,7 +479,9 @@ module.exports = plugin.defineWindow((ctx) => {
                 sessionVersion
             );
             const list = res && res.json && Array.isArray(res.json.data) ? res.json.data : [];
-            const sidechats = list.filter((s) => s && s.id !== mainId && s.metadata && s.metadata.sidechat === true);
+            const sidechats = list.filter(
+                (s) => s && s.id !== mainId && s.metadata && s.metadata.sidechat === true && s.metadata.askThread !== true
+            );
             const fallbackTitle = I18n.T("sidechat.title");
             const rows = [];
             for (const s of sidechats) {

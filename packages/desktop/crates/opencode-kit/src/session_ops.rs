@@ -66,6 +66,112 @@ impl Server {
             .ok_or_else(|| WireError::new("POST", &path, WireKind::Shape("no generated text in reply".into())))
     }
 
+    /// Creates a hidden side-chat child session for an Ask thread (`POST /api/session`).
+    /// The child inherits the parent's metadata, agent, and model; `sidechat` gives it the
+    /// parent conversation as context, and `askThread` hides it from the app's side-chat lists.
+    pub fn create_ask_session(&self, parent: &str, title: &str) -> Result<String, WireError> {
+        let parent_path = format!("/api/session/{}", encode_component(parent));
+        let v = self.get(&parent_path)?;
+        let info = v.get("data").unwrap_or(&v);
+        let mut metadata = info.get("metadata").and_then(Value::as_object).cloned().unwrap_or_default();
+        metadata.insert("sidechat".into(), Value::Bool(true));
+        metadata.insert("askThread".into(), Value::Bool(true));
+        let mut body = serde_json::json!({
+            "parentID": parent,
+            "title": title,
+            "metadata": Value::Object(metadata),
+        });
+        if let Some(agent) = info.get("agent").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+            body["agent"] = Value::String(agent.to_owned());
+        }
+        if let Some(model) = info.get("model").filter(|m| m.is_object()) {
+            body["model"] = model.clone();
+        }
+        let path = "/api/session";
+        let v = self.write_within("POST", path, Some(body), Duration::from_secs(30))?;
+        let data = v.get("data").unwrap_or(&v);
+        data.get("id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| WireError::new("POST", path, WireKind::Shape("no ask session id in reply".into())))
+    }
+
+    /// Sends one Ask question to a hidden agent session and returns all assistant text once its
+    /// turn settles (`POST /api/session/:id/prompt`, then reads the message log until the idle
+    /// marker after the prompt). The normal agent loop executes tool calls, including
+    /// `agent_lookup` and `agent_message`.
+    pub fn run_ask_turn(&self, session: &str, prompt: &str) -> Result<String, WireError> {
+        const POLL: Duration = Duration::from_millis(300);
+        const MAX_POLLS: usize = 2000;
+        let prompt_path = format!("/api/session/{}/prompt", encode_component(session));
+        let posted = self.write_within("POST", &prompt_path, Some(serde_json::json!({ "text": prompt })), Duration::from_secs(30))?;
+        let posted = posted.get("data").unwrap_or(&posted);
+        let prompt_id = posted
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| WireError::new("POST", &prompt_path, WireKind::Shape("no prompt message id in reply".into())))?
+            .to_owned();
+        let prompt_created = posted.get("time").and_then(|t| t.get("created")).and_then(Value::as_i64);
+        let messages_path = format!("/api/session/{}/message?limit=100&order=desc", encode_component(session));
+        for _ in 0..MAX_POLLS {
+            let page = self.get(&messages_path)?;
+            let rows: &[Value] = page
+                .get("data")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .or_else(|| page.as_array().map(Vec::as_slice))
+                .unwrap_or(&[]);
+            let newer: Vec<&Value> = match rows.iter().position(|m| m.get("id").and_then(Value::as_str) == Some(prompt_id.as_str())) {
+                Some(idx) => rows[..idx].iter().collect(),
+                None => match prompt_created {
+                    // The prompt scrolled past the latest page during a long tool run: every row
+                    // at or after its creation belongs to this turn.
+                    Some(created) => rows
+                        .iter()
+                        .filter(|m| m.pointer("/time/created").and_then(Value::as_i64).is_some_and(|t| t >= created))
+                        .collect(),
+                    None => {
+                        rune_core::task::sleep(POLL);
+                        continue;
+                    }
+                },
+            };
+            let Some(idle) = newer.iter().find(|m| m.get("type").and_then(Value::as_str) == Some("idle")) else {
+                rune_core::task::sleep(POLL);
+                continue;
+            };
+            let mut text = String::new();
+            for m in newer.iter().rev() {
+                if m.get("type").and_then(Value::as_str) != Some("assistant") {
+                    continue;
+                }
+                let Some(content) = m.get("content").and_then(Value::as_array) else { continue };
+                for part in content {
+                    if part.get("type").and_then(Value::as_str) != Some("text") {
+                        continue;
+                    }
+                    let Some(piece) = part.get("text").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()) else { continue };
+                    if !text.is_empty() {
+                        text.push_str("\n\n");
+                    }
+                    text.push_str(piece);
+                }
+            }
+            if !text.is_empty() {
+                return Ok(text);
+            }
+            let outcome = idle.get("outcome").and_then(Value::as_str).unwrap_or("");
+            let message = match outcome {
+                "" => "The mini agent finished without a text reply.".to_owned(),
+                other => format!("The mini agent stopped ({other}) without a text reply."),
+            };
+            return Err(WireError::new("POST", &prompt_path, WireKind::Other(message)));
+        }
+        Err(WireError::new("POST", &prompt_path, WireKind::Other("The mini agent timed out.".into())))
+    }
+
     /// `worktree.remove`: deletes the worktree `directory` of `project`, waiting up to 60 s when
     /// non-forced (`WORKSPACE_DELETE_TIMEOUT_MS`) or 120 s when forced (`WORKSPACE_REMOVE_TIMEOUT_MS`).
     pub fn remove_worktree_force(&self, project: &str, directory: &str, force: bool) -> Result<(), WireError> {
