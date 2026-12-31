@@ -734,6 +734,8 @@
   "rune.ask.failed": "Couldn't get an answer. Try again.",
   "rune.ask.followUpPlaceholder": "Ask a follow-up...",
   "rune.ask.placeholder": "Ask about this...",
+  "rune.ask.quote": "Quote",
+  "rune.ask.removeQuote": "Remove quote",
   "rune.ask.send": "Send",
   "rune.ask.thinking": "Thinking…",
   "rune.ask.title": "Ask",
