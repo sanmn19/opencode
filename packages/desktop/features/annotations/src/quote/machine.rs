@@ -26,6 +26,8 @@ pub enum Origin {
     Timeline,
     /// A rendered Markdown file in the Files pane (`scroll_key`, workspace path `path`).
     MarkdownFile { path: String, scroll_key: String },
+    /// A plugin panel's selectable text (its panel key, e.g. `btw:<sidechat>`).
+    Panel { key: String },
 }
 
 /// What the toolbar offers to quote (`ActiveQuote`).

@@ -34,7 +34,6 @@ struct Panel {
     closed_tab: Option<JsFn>,
     restore: Option<JsFn>,
 }
-
 /// `f(args)` of plugin `i`, the last answer while nothing it read changed.
 pub(crate) fn answer(app: &App, i: usize, key: &str, f: &JsFn, args: &[Data]) -> Option<Data> {
     let plugins = rune::Tracked::untracked(&app.plugins);
@@ -551,14 +550,16 @@ pub fn render(app: &App, p: &Pal, ctx: &PanelViewCtx) -> El {
     // grows and clips (a panel root without `h: "full"` or `grow: 1` sizes to content, matching
     // `surfaces::file_viewer`), and its static key keeps `same_path` stable across `review_bar`
     // toggles.
+    let (sel_session, sel_key) = (ctx.session_id.to_owned(), crate::panels::panel_key(ctx.plugin, &ctx.tab.id));
     col()
         .key(key)
         .w_full()
         .h_full()
         .children(review_bar)
         .child(col().key("panel-body").w_full().grow(1.0).min_h(0.0).clip_soft(0.0).child(body))
+        .selection_group(true)
+        .on_selection_change(move |s: &mut App, change: &rune::SelectionChange, tx: &mut Tx| crate::quote::panel_selection_changed(s, &sel_session, &sel_key, change, tx))
 }
-
 /// A tab's own label in the strip (`PanelSpec.label`).
 pub fn tab_lead(app: &App, p: &Pal, plugin: &str, tab: &PanelTabDesc, selected: bool) -> Option<El> {
     let (i, spec_id, is_instance, label) = find_panel_fn(app, plugin, &tab.id, "label")?;

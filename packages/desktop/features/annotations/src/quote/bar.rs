@@ -69,6 +69,7 @@ fn place_toolbar(host: &dyn QuoteHost, m: ToolbarMeasure) -> Option<ToolbarPlace
         let bounds = match &offer.origin {
             super::Origin::Timeline => comment::Bounds::Timeline(offer.session.clone()),
             super::Origin::MarkdownFile { scroll_key, .. } => comment::Bounds::Element(scroll_key.clone()),
+            super::Origin::Panel { key } => comment::Bounds::Element(key.clone()),
         };
         *q.placed.borrow_mut() = Some(comment::Anchor {
             bounds,
@@ -101,6 +102,7 @@ pub fn toolbar<H: QuoteHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>) -> Option
     let view = match &offer.origin {
         super::Origin::Timeline => cx.window_layout(&format!("scroll-{}", offer.session))?,
         super::Origin::MarkdownFile { scroll_key, .. } => cx.window_layout(scroll_key)?,
+        super::Origin::Panel { .. } => cx.window_layout("zoomed")?,
     };
     // Its own size, from the last layout. Unmeasured, it lays out unseen in the same pass the
     // selection's boxes first arrive in, so the next pass has both.
@@ -132,28 +134,42 @@ pub fn toolbar<H: QuoteHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>) -> Option
             hover_none: cx.hover_none(),
         },
     )?;
-    let mut buttons = vec![action_button::<H>(
-        p,
-        "quote-add",
-        opencode_i18n::t!("session.quote.add"),
-        opencode_i18n::t!("session.quote.addWithoutComment"),
-        &OUTLINE_QUOTE,
-        true,
-        placed.truncated,
-        |s: &mut H, tx: &mut Tx| add(s, !tx.mods().alt, tx),
-    )];
-    if matches!(offer.origin, Origin::Timeline) && s.can_quote_in_side_chat(&offer.session) {
-        buttons.push(action_button::<H>(
+    let buttons = if matches!(offer.origin, Origin::Panel { .. }) {
+        vec![action_button::<H>(
             p,
-            "quote-add-sidechat",
+            "quote-add-panel",
+            opencode_i18n::t!("session.quote.add"),
             opencode_i18n::t!("session.quote.addSideChat"),
-            opencode_i18n::t!("session.quote.addSideChat"),
-            &COMMENT,
+            &OUTLINE_QUOTE,
             false,
             placed.truncated,
-            |s: &mut H, tx: &mut Tx| super::quote_in_side_chat(s, tx),
-        ));
-    }
+            |s: &mut H, tx: &mut Tx| super::quote_panel_selection(s, tx),
+        )]
+    } else {
+        let mut b = vec![action_button::<H>(
+            p,
+            "quote-add",
+            opencode_i18n::t!("session.quote.add"),
+            opencode_i18n::t!("session.quote.addWithoutComment"),
+            &OUTLINE_QUOTE,
+            true,
+            placed.truncated,
+            |s: &mut H, tx: &mut Tx| add(s, !tx.mods().alt, tx),
+        )];
+        if matches!(offer.origin, Origin::Timeline) && s.can_quote_in_side_chat(&offer.session) {
+            b.push(action_button::<H>(
+                p,
+                "quote-add-sidechat",
+                opencode_i18n::t!("session.quote.addSideChat"),
+                opencode_i18n::t!("session.quote.addSideChat"),
+                &COMMENT,
+                false,
+                placed.truncated,
+                |s: &mut H, tx: &mut Tx| super::quote_in_side_chat(s, tx),
+            ));
+        }
+        b
+    };
     Some(
         bar_frame_shell(p, placed.truncated, buttons)
             .absolute(placed.x, placed.y)

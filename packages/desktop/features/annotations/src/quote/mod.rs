@@ -201,6 +201,7 @@ impl Quotes {
         let origin_b = |o: &Origin| match o {
             Origin::Timeline => 0,
             Origin::MarkdownFile { path, scroll_key } => path.capacity().saturating_add(scroll_key.capacity()),
+            Origin::Panel { key } => key.capacity(),
         };
         let offer_b = |o: &machine::Offer| {
             size_of::<machine::Offer>()
@@ -354,6 +355,7 @@ fn origin_valid(host: &dyn QuoteHost, session: &str, origin: &Origin) -> bool {
         && match origin {
             Origin::Timeline => true,
             Origin::MarkdownFile { path, .. } => host.markdown_quote_visible(session, path),
+            Origin::Panel { key } => host.panel_quote_visible(session, key),
         }
 }
 
@@ -455,6 +457,44 @@ pub fn selection_changed(host: &mut dyn QuoteHost, change: &SelectionChange, tx:
 /// dismissal, and comment-editor anchoring without interfering with other surfaces.
 pub fn markdown_selection_changed(host: &mut dyn QuoteHost, session: &str, path: &str, scroll_key: &str, update: SelectionUpdate<'_>, tx: &mut Tx) {
     selection_changed_for(host, Some(session), Origin::MarkdownFile { path: path.to_owned(), scroll_key: scroll_key.to_owned() }, update, tx);
+}
+
+/// A plugin panel's `on_selection_change`: shows the Quote button for selectable text in the
+/// panel and sends the selection into the visible side chat on click.
+pub fn panel_selection_changed(host: &mut dyn QuoteHost, session: &str, key: &str, change: &SelectionChange, tx: &mut Tx) {
+    let update = match change.selection() {
+        None => SelectionUpdate::Cleared,
+        Some(_) if change.dragging() => SelectionUpdate::Dragging,
+        Some(sel) => SelectionUpdate::Selected {
+            text: std::borrow::Cow::Borrowed(sel.text()),
+            truncated: sel.truncated(),
+            backward: sel.backward(),
+            ident: sel.texts().iter().filter(|t| t.is_selected()).map(|t| (t.path().to_owned(), t.range())).collect(),
+            marks: sel.texts().iter().filter(|t| t.is_selected()).map(|t| t.mark()).collect(),
+        },
+    };
+    selection_changed_for(host, Some(session), Origin::Panel { key: key.to_owned() }, update, tx);
+}
+
+/// The side-chat panel's Quote button: sends the selected panel text into the visible side chat.
+pub fn quote_panel_selection(host: &mut dyn QuoteHost, tx: &mut Tx) {
+    let Some(offer) = host.quotes().offer().filter(|o| !o.truncated && matches!(o.origin, Origin::Panel { .. })).cloned() else { return };
+    if !origin_valid(host, &offer.session, &offer.origin) {
+        return reset_watched(host, tx);
+    }
+    let (text, truncated) = quote_text(&offer.text);
+    if truncated || text.is_empty() {
+        return;
+    }
+    tx.clear_text_selection();
+    tx.instant();
+    {
+        let q = host.quotes_mut();
+        q.selection = None;
+        *q.placed.borrow_mut() = None;
+        q.step(machine::Event::Reset, tx);
+    }
+    host.quote_panel_selection(&text, tx);
 }
 
 /// The app's poll: reads a selection once it has settled, and closes what the route or panel leaves
@@ -593,7 +633,7 @@ pub fn add(host: &mut dyn QuoteHost, comment: bool, tx: &mut Tx) {
         return reset_watched(host, tx);
     }
     let from = match &offer.origin {
-        Origin::Timeline => None,
+        Origin::Timeline | Origin::Panel { .. } => None,
         Origin::MarkdownFile { path, .. } => Some(file_source(path)),
     };
     add_text(host, offer.text, from, comment, QuoteTarget::Watched, tx);
