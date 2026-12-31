@@ -55,6 +55,8 @@ impl Role {
 pub struct Message {
     pub role: Role,
     pub text: String,
+    /// Text quoted from an earlier mini-thread message that this turn asks about.
+    pub quote: Option<String>,
 }
 
 /// A selected range of a timeline text, kept to repaint the highlight and re-find its thread.
@@ -114,8 +116,8 @@ pub struct Layout {
 #[derive(Clone, Debug)]
 pub enum Status {
     Ready,
-    Waiting { attempt: Attempt, question: String },
-    Failed { error: String, question: String },
+    Waiting { attempt: Attempt, question: String, quote: Option<String> },
+    Failed { error: String, question: String, quote: Option<String> },
 }
 
 #[derive(Clone, Debug)]
@@ -152,6 +154,10 @@ pub struct Chat {
     pub session: String,
     pub thread: u64,
     pub draft: TextEdit,
+    /// Current selectable text inside the mini chat, offered as a Quote action.
+    pub selection: Option<String>,
+    /// Selected mini-thread excerpt attached to the next follow-up.
+    pub follow_quote: Option<String>,
 }
 
 /// What the one ask surface currently shows: nothing, the initial question, or a thread.
@@ -234,7 +240,9 @@ impl Asks {
                     total = total.saturating_add(m.path.capacity()).saturating_add(m.text.capacity());
                 }
                 for m in &t.messages {
-                    total = total.saturating_add(m.text.capacity());
+                    total = total
+                        .saturating_add(m.text.capacity())
+                        .saturating_add(m.quote.as_ref().map_or(0, |q| q.capacity()));
                 }
                 if let Some(a) = &t.anchor {
                     total = total.saturating_add(a.path.capacity()).saturating_add(a.rects.capacity().saturating_mul(size_of::<[f32; 4]>()));
@@ -253,7 +261,13 @@ impl Asks {
                     total = total.saturating_add(m.path.capacity()).saturating_add(m.text.capacity());
                 }
             }
-            Mode::Chat(c) => total = total.saturating_add(c.session.capacity()).saturating_add(c.draft.text.capacity()),
+            Mode::Chat(c) => {
+                total = total
+                    .saturating_add(c.session.capacity())
+                    .saturating_add(c.draft.text.capacity())
+                    .saturating_add(c.selection.as_ref().map_or(0, |s| s.capacity()))
+                    .saturating_add(c.follow_quote.as_ref().map_or(0, |q| q.capacity()));
+            }
         }
         total
             .saturating_add(self.saved.estimated_bytes())
@@ -356,9 +370,9 @@ fn open_compose(
 }
 
 pub(crate) fn open_thread(host: &mut dyn QuoteHost, session: &str, id: u64, tx: &mut Tx) {
-    let Some(prefill) = host.quotes().ask.thread(session, id).map(|t| match &t.status {
-        Status::Failed { question, .. } => question.clone(),
-        _ => String::new(),
+    let Some((prefill, quote)) = host.quotes().ask.thread(session, id).map(|t| match &t.status {
+        Status::Failed { question, quote, .. } => (question.clone(), quote.clone()),
+        _ => (String::new(), None),
     }) else {
         return;
     };
@@ -369,7 +383,7 @@ pub(crate) fn open_thread(host: &mut dyn QuoteHost, session: &str, id: u64, tx: 
         q.selection = None;
         *q.placed.borrow_mut() = None;
         q.step(quote_machine::Event::Reset, tx);
-        q.ask.mode = Mode::Chat(Box::new(Chat { session: session.to_owned(), thread: id, draft }));
+        q.ask.mode = Mode::Chat(Box::new(Chat { session: session.to_owned(), thread: id, draft, selection: None, follow_quote: quote }));
         q.ask.drag = BoxDrag::Idle;
     }
     tx.clear_text_selection();
@@ -469,8 +483,8 @@ pub fn poll(host: &mut dyn QuoteHost, _now: f64, tx: &mut Tx) -> bool {
 fn apply_reply(host: &mut dyn QuoteHost, session: &str, thread_id: u64, child: Option<String>, result: Result<String, String>, tx: &mut Tx) {
     let ask = &mut host.quotes_mut().ask;
     let Some(t) = ask.thread_mut(session, thread_id) else { return };
-    let Status::Waiting { question, .. } = &t.status else { return };
-    let question = question.clone();
+    let Status::Waiting { question, quote, .. } = &t.status else { return };
+    let (question, quote) = (question.clone(), quote.clone());
     let mut session_changed = false;
     if let Some(child) = child
         && t.session_id.as_deref() != Some(child.as_str())
@@ -481,8 +495,8 @@ fn apply_reply(host: &mut dyn QuoteHost, session: &str, thread_id: u64, child: O
     match result {
         Ok(text) => {
             let first = t.messages.is_empty();
-            t.messages.push(Message { role: Role::User, text: question });
-            t.messages.push(Message { role: Role::Assistant, text });
+            t.messages.push(Message { role: Role::User, text: question, quote });
+            t.messages.push(Message { role: Role::Assistant, text, quote: None });
             t.status = Status::Ready;
             ask.saved.touch(session);
             if first {
@@ -490,14 +504,18 @@ fn apply_reply(host: &mut dyn QuoteHost, session: &str, thread_id: u64, child: O
             }
         }
         Err(error) => {
-            t.status = Status::Failed { error, question: question.clone() };
+            t.status = Status::Failed { error, question: question.clone(), quote: quote.clone() };
             if let Mode::Chat(chat) = &mut ask.mode
                 && chat.session == session
                 && chat.thread == thread_id
-                && chat.draft.text.trim().is_empty()
             {
-                chat.draft = TextEdit::new(&question);
-                chat.draft.focused = true;
+                if chat.draft.text.trim().is_empty() {
+                    chat.draft = TextEdit::new(&question);
+                    chat.draft.focused = true;
+                }
+                if chat.follow_quote.is_none() {
+                    chat.follow_quote = quote;
+                }
             }
         }
     }
@@ -524,6 +542,7 @@ pub(crate) fn submit(host: &mut dyn QuoteHost, tx: &mut Tx) -> bool {
                 return false;
             }
             let (session, id) = (c.session.clone(), c.thread);
+            let follow_quote = c.follow_quote.clone().filter(|q| !q.trim().is_empty());
             let Some(t) = host.quotes().ask.thread(session.as_str(), id) else { return false };
             if t.waiting() {
                 return false;
@@ -533,13 +552,15 @@ pub(crate) fn submit(host: &mut dyn QuoteHost, tx: &mut Tx) -> bool {
             {
                 let ask = &mut host.quotes_mut().ask;
                 let Some(t) = ask.thread_mut(&session, id) else { return false };
-                t.status = Status::Waiting { attempt, question: question.clone() };
+                t.status = Status::Waiting { attempt, question: question.clone(), quote: follow_quote.clone() };
                 if let Mode::Chat(chat) = &mut ask.mode {
                     chat.draft = TextEdit::new("");
                     chat.draft.focused = true;
+                    chat.selection = None;
+                    chat.follow_quote = None;
                 }
             }
-            let prompt = build_prompt(&quote, &history, &question, child.is_some());
+            let prompt = build_prompt(&quote, &history, &question, child.is_some(), follow_quote.as_deref());
             let title = ask_title(&quote);
             run_ask(host, id, attempt, &session, child, prompt, title);
             tx.scroll_to_bottom(format!("ask-chat-scroll-{id}"));
@@ -559,7 +580,7 @@ fn start_new(
     tx: &mut Tx,
 ) -> bool {
     let attempt = host.quotes_mut().ask.seq.next();
-    let prompt = build_prompt(&quote, &[], &question, false);
+    let prompt = build_prompt(&quote, &[], &question, false, None);
     let title = ask_title(&quote);
     let created = host.now_ms();
     let mut draft = TextEdit::new("");
@@ -574,13 +595,13 @@ fn start_new(
             marks,
             anchor,
             messages: Vec::new(),
-            status: Status::Waiting { attempt, question },
+            status: Status::Waiting { attempt, question, quote: None },
             layout: Layout::default(),
             created,
             session_id: None,
         });
         ask.saved.touch(&session);
-        ask.mode = Mode::Chat(Box::new(Chat { session: session.clone(), thread: id, draft }));
+        ask.mode = Mode::Chat(Box::new(Chat { session: session.clone(), thread: id, draft, selection: None, follow_quote: None }));
         ask.drag = BoxDrag::Idle;
         id
     };
@@ -644,7 +665,7 @@ fn ask_title(quote: &str) -> String {
 /// conversation context (loaded by the server from `metadata.sidechat`), tool/agent-messaging
 /// permission, and the new question. A thread migrated from the old transient-generation design
 /// carries its stored mini-thread history until its first child session is created.
-pub(crate) fn build_prompt(quote: &str, history: &[Message], question: &str, has_child: bool) -> String {
+pub(crate) fn build_prompt(quote: &str, history: &[Message], question: &str, has_child: bool, follow_quote: Option<&str>) -> String {
     let mut out = String::with_capacity(quote.len() + question.len() + 320);
     out.push_str("You are a mini Ask agent answering a question about the quoted passage below. The parent conversation is available above as context; use it when relevant. You may use tools, including agent_lookup and agent_message, to communicate with other agents when needed. Reply concisely in Markdown.\n\nQuoted passage:\n");
     for line in quote.split('\n') {
@@ -670,10 +691,26 @@ pub(crate) fn build_prompt(quote: &str, history: &[Message], question: &str, has
                 Role::Assistant => "Assistant: ",
             });
             out.push_str(m.text.trim());
+            if let Some(q) = &m.quote {
+                out.push_str("\nQuoted excerpt:\n");
+                for line in q.split('\n') {
+                    out.push_str("> ");
+                    out.push_str(line);
+                    out.push('\n');
+                }
+            }
             out.push_str("\n\n");
         }
     }
-    out.push_str("Question:\n");
+    if let Some(q) = follow_quote.filter(|q| !q.trim().is_empty()) {
+        out.push_str("\nQuoted from this mini thread (the user selected this excerpt to ask about):\n");
+        for line in q.split('\n') {
+            out.push_str("> ");
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out.push_str("\nQuestion:\n");
     out.push_str(question.trim());
     out
 }

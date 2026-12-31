@@ -113,7 +113,7 @@ pub fn encode(list: &[Thread]) -> Value {
                 .iter()
                 .map(|m| json!({ "path": m.path, "start": m.start, "end": m.end, "text": m.text }))
                 .collect();
-            let messages: Vec<Value> = t.messages.iter().map(|m| json!({ "role": m.role.as_str(), "text": m.text })).collect();
+            let messages: Vec<Value> = t.messages.iter().map(|m| json!({ "role": m.role.as_str(), "text": m.text, "quote": m.quote })).collect();
             json!({
                 "id": t.id,
                 "quote": t.quote,
@@ -165,6 +165,7 @@ pub fn decode(v: &Value) -> Vec<Thread> {
                     Some(Message {
                         role: Role::parse(m.get("role")?.as_str()?)?,
                         text: m.get("text")?.as_str()?.to_owned(),
+                        quote: m.get("quote").and_then(Value::as_str).filter(|q| !q.trim().is_empty()).map(str::to_owned),
                     })
                 })
                 .collect();
