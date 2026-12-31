@@ -252,12 +252,20 @@ impl Feature<App> for AnnotationsFeature {
                 }),
         );
         builder.register_overlay(
+            opencode_kernel::OverlayRegistration::<App>::new("overlay.ask_box")
+                .with_render(crate::overlays::layer::FLOATING_CHROME, |s, cx| {
+                    let p = &crate::palette::pal(s.dark(cx));
+                    crate::quote::ask::view(s, p, cx).into_iter().collect()
+                })
+                .above("overlay.quote_editor"),
+        );
+        builder.register_overlay(
             opencode_kernel::OverlayRegistration::<App>::new("overlay.quote_toolbar")
                 .with_render(crate::overlays::layer::FLOATING_CHROME, |s, cx| {
                     let p = &crate::palette::pal(s.dark(cx));
                     crate::quote::toolbar(s, p, cx).into_iter().collect()
                 })
-                .above("overlay.quote_editor"),
+                .above("overlay.ask_box"),
         );
         builder.register_overlay(
             opencode_kernel::OverlayRegistration::<App>::new("overlay.line_comment_toolbar")

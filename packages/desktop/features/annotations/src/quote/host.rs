@@ -6,6 +6,9 @@ use rune_knobs::Knobs;
 
 use super::{FollowUp, Quotes, SendResult};
 
+/// Callback invoked once persisted ask-thread rows have been read off the UI thread.
+pub type SavedAsksLoaded = Box<dyn FnOnce(Vec<(String, String)>) + Send>;
+
 /// Object-safe host boundary for timeline/terminal quoting, composer comment cards, and the
 /// floating quote-comment editor.
 ///
@@ -103,6 +106,36 @@ pub trait QuoteHost: opencode_kernel::AppEnv {
     /// Quotes `selected` panel text into the visible side chat's composer.
     fn quote_panel_selection(&mut self, _selected: &str, _tx: &mut Tx) {
         let _ = (_selected, _tx);
+    }
+
+    /// Whether selecting text in main chat `session` offers the Ask action.
+    fn can_ask(&self, session: &str) -> bool {
+        self.quote_session() == Some(session)
+    }
+
+    /// Opens a link clicked in an ask answer.
+    fn open_ask_link(&mut self, _url: &str, _tx: &mut Tx) {
+        let _ = (_url, _tx);
+    }
+
+    /// Whether persistent storage is initialized and ready for loading/saving ask threads.
+    fn ask_storage_ready(&self) -> bool {
+        false
+    }
+
+    /// Loads all persisted ask rows in `namespace` off the UI thread and invokes `on_loaded`.
+    fn load_saved_asks(&self, namespace: &'static str, on_loaded: SavedAsksLoaded) {
+        drop((namespace, on_loaded));
+    }
+
+    /// Persists a session's encoded ask threads JSON under `(namespace, key)`.
+    fn save_asks_json(&self, namespace: &'static str, key: &str, value: &serde_json::Value) {
+        let _ = (namespace, key, value);
+    }
+
+    /// Deletes persisted ask threads under `(namespace, key)` when a session's list empties.
+    fn delete_saved_asks(&self, namespace: &'static str, key: &str) {
+        let _ = (namespace, key);
     }
 
     /// Whether quoting without a comment should move focus to the composer.

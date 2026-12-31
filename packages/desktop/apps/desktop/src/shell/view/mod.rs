@@ -273,9 +273,10 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
             if !changed { tx.live_only(); }
             false
         })
-        .on_any_press(|s: &mut App, _, at, tx| {
+        .on_any_press(|s: &mut App, button, at, tx| {
             crate::tabs::navigation::cancel(s);
             let changed = crate::panels::on_window_press(s, [at.window_x, at.window_y])
+                | crate::quote::ask::on_any_press(s, button, at, tx)
                 | crate::key_sequence::disarm_leader(s, tx);
             s.inbox_focus.note_pointer();
             *crate::shell::navigation::state(s).deferred_focus.borrow_mut() = crate::shell::navigation::DeferredFocus::Idle;

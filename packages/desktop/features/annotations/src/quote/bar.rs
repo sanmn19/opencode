@@ -135,7 +135,7 @@ pub fn toolbar<H: QuoteHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>) -> Option
         },
     )?;
     let buttons = if matches!(offer.origin, Origin::Panel { .. }) {
-        vec![action_button::<H>(
+        let mut b = vec![action_button::<H>(
             p,
             "quote-add-panel",
             opencode_i18n::t!("session.quote.add"),
@@ -144,7 +144,20 @@ pub fn toolbar<H: QuoteHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>) -> Option
             false,
             placed.truncated,
             |s: &mut H, tx: &mut Tx| super::quote_panel_selection(s, tx),
-        )]
+        )];
+        if s.can_ask(&offer.session) {
+            b.push(action_button::<H>(
+                p,
+                "quote-add-ask",
+                opencode_i18n::t!("session.quote.ask"),
+                opencode_i18n::t!("session.quote.ask.help"),
+                &rune_theme_opencode::icons::HELP,
+                false,
+                placed.truncated,
+                |s: &mut H, tx: &mut Tx| super::ask::open(s, tx),
+            ));
+        }
+        b
     } else {
         let mut b = vec![action_button::<H>(
             p,
@@ -168,6 +181,18 @@ pub fn toolbar<H: QuoteHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>) -> Option
                 |s: &mut H, tx: &mut Tx| super::quote_in_side_chat(s, tx),
             ));
         }
+        if matches!(offer.origin, Origin::Timeline) && s.can_ask(&offer.session) {
+            b.push(action_button::<H>(
+                p,
+                "quote-add-ask",
+                opencode_i18n::t!("session.quote.ask"),
+                opencode_i18n::t!("session.quote.ask.help"),
+                &rune_theme_opencode::icons::HELP,
+                false,
+                placed.truncated,
+                |s: &mut H, tx: &mut Tx| super::ask::open(s, tx),
+            ));
+        }
         b
     };
     Some(
@@ -186,6 +211,21 @@ pub fn toolbar<H: QuoteHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>) -> Option
 /// so nothing answered to it and the editor lost its place by the text, and a paragraph's
 /// `b0` names the first such block in any message.
 fn anchor_key(path: &str, session: &str, origin: &super::Origin) -> Option<String> {
+    if matches!(origin, super::Origin::Panel { .. }) {
+        // Layout lookups match keyed path segments only: drop positional `#n` and portal `#p...`
+        // segments, keeping escaped keys (`#!...`).
+        let keyed: Vec<&str> = path
+            .split('/')
+            .filter(|seg| {
+                if seg.starts_with("#!") || !seg.starts_with('#') {
+                    return true;
+                }
+                let rest = seg[1..].strip_prefix('p').unwrap_or(&seg[1..]);
+                !rest.bytes().all(|b| b.is_ascii_digit())
+            })
+            .collect();
+        return (!keyed.is_empty()).then(|| keyed.join("/"));
+    }
     if matches!(origin, super::Origin::MarkdownFile { .. }) {
         return path
             .rsplit('/')

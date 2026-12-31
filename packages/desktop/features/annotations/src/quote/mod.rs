@@ -14,6 +14,7 @@ pub const MAX_LEN: usize = 20_000;
 
 pub use session_view::user_parts::OUTLINE_QUOTE;
 
+pub mod ask;
 mod bar;
 pub mod cards;
 pub mod comment;
@@ -27,7 +28,7 @@ pub use machine::Origin;
 use machine::Ident;
 
 pub use bar::{bar_with, toolbar};
-pub use host::QuoteHost;
+pub use host::{QuoteHost, SavedAsksLoaded};
 
 /// Update emitted by a watched selectable-text surface (timeline or rendered Markdown file).
 pub enum SelectionUpdate<'a> {
@@ -63,6 +64,8 @@ pub struct Quotes {
     /// The quote whose comment editor is open, and the comment being written.
     pub comment: machine::Comment,
     pub toolbar: machine::Toolbar,
+    /// Ask-about-selection threads and the one floating ask card.
+    pub ask: ask::Asks,
     seq: rune::machine::Seq,
     /// The timeline's selection as it last changed, which the toolbar reads once it settles
     /// and a right-click there copies or quotes.
@@ -238,7 +241,7 @@ impl Quotes {
         {
             total = total.saturating_add(anchor_b(a));
         }
-        total
+        total.saturating_add(self.ask.estimated_bytes())
     }
 
     /// Connects the window waker to the comment editor's `@` file search.
@@ -343,7 +346,8 @@ impl Quotes {
 
 /// Connects the window waker to the quote editor's `@` mention search.
 pub fn setup(host: &mut dyn QuoteHost, waker: Waker) {
-    host.quotes_mut().set_waker(waker);
+    host.quotes_mut().set_waker(waker.clone());
+    ask::setup(host, waker);
 }
 
 fn owns_selection(q: &Quotes, origin: &Origin) -> bool {
@@ -522,6 +526,7 @@ pub fn poll(host: &mut dyn QuoteHost, now: f64, tx: &mut Tx) -> bool {
             changed = true;
         }
     }
+    changed |= ask::poll(host, now, tx);
     changed
 }
 
@@ -583,9 +588,13 @@ pub fn dismiss(host: &mut dyn QuoteHost, tx: &mut Tx) -> bool {
 /// selection colour while the editor is open and the composer can take quotes
 /// (`createTimelineQuoteHighlight`, `selectQuoteHighlightKey`).
 pub fn marks(host: &dyn QuoteHost) -> Vec<rune::TextMark> {
-    let q = host.quotes();
-    let key = q.comment.key().filter(|_| host.quote_session().is_some());
-    key.and_then(|k| q.items.iter().find(|item| item.key == k)).map(|item| item.source.clone()).unwrap_or_default()
+    let mut out = {
+        let q = host.quotes();
+        let key = q.comment.key().filter(|_| host.quote_session().is_some());
+        key.and_then(|k| q.items.iter().find(|item| item.key == k)).map(|item| item.source.clone()).unwrap_or_default()
+    };
+    out.extend(ask::marks(host));
+    out
 }
 
 /// Typing in the composer leaves the timeline's selection behind, as a page's selection moves

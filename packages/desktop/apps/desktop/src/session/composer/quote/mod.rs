@@ -10,6 +10,7 @@ mod stories;
 use opencode_kit::client::Server;
 use rune::Tx;
 use rune_knobs::Knobs;
+use serde_json::Value;
 
 use crate::{App, Route, Source};
 
@@ -144,6 +145,41 @@ impl QuoteHost for App {
 
     fn quote_panel_selection(&mut self, selected: &str, tx: &mut Tx) {
         crate::plugin_host::run_slash(self, "btw.quote", selected, tx);
+    }
+
+    fn open_ask_link(&mut self, url: &str, tx: &mut Tx) {
+        crate::open_in::open_external(tx, url);
+    }
+
+    fn ask_storage_ready(&self) -> bool {
+        crate::storage::is_ready()
+    }
+
+    fn load_saved_asks(&self, namespace: &'static str, on_loaded: SavedAsksLoaded) {
+        crate::storage::with_storage(move |s| {
+            let store = s.clone();
+            s.state().load(
+                &[namespace],
+                Some(Box::new(move || {
+                    let rows = store
+                        .state()
+                        .items(namespace)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|(k, v)| (k, v.to_string()))
+                        .collect();
+                    on_loaded(rows);
+                })),
+            );
+        });
+    }
+
+    fn save_asks_json(&self, namespace: &'static str, key: &str, value: &Value) {
+        crate::storage::set_json(namespace, key, value);
+    }
+
+    fn delete_saved_asks(&self, namespace: &'static str, key: &str) {
+        crate::storage::delete(namespace, key);
     }
 
     fn quote_session_busy(&self) -> bool {
