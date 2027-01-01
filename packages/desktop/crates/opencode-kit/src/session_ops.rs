@@ -210,6 +210,30 @@ impl Server {
         self.write("PATCH", &format!("/api/session/{session}"), Some(serde_json::json!({ "metadata": metadata }))).map(|_| ())
     }
 
+    /// Merges `records` into `session`'s `miniAgentThreads` metadata by `sourceKey`, preserving
+    /// all other metadata keys and records, and skips the PATCH when unchanged.
+    pub fn sync_ask_threads(&self, session: &str, records: &[Value]) -> Result<(), WireError> {
+        let path = format!("/api/session/{}", encode_component(session));
+        let v = self.get(&path)?;
+        let info = v.get("data").unwrap_or(&v);
+        let mut metadata = info.get("metadata").and_then(Value::as_object).cloned().unwrap_or_default();
+        let existing = metadata.get("miniAgentThreads").and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut merged = existing.clone();
+        for record in records {
+            let Some(key) = record.get("sourceKey").and_then(Value::as_str) else { continue };
+            if let Some(slot) = merged.iter_mut().find(|r| r.get("sourceKey").and_then(Value::as_str) == Some(key)) {
+                *slot = record.clone();
+            } else {
+                merged.push(record.clone());
+            }
+        }
+        if metadata.get("miniAgentThreads").and_then(Value::as_array) == Some(&merged) {
+            return Ok(());
+        }
+        metadata.insert("miniAgentThreads".into(), Value::Array(merged));
+        self.set_metadata(session, Value::Object(metadata))
+    }
+
     /// Archives `session` (`PATCH /api/session/:id` with `{ archived: true }`, Desktop's `session.update`).
     pub fn archive(&self, session: &str) -> Result<(), WireError> {
         self.write("PATCH", &format!("/api/session/{session}"), Some(serde_json::json!({ "archived": true }))).map(|_| ())

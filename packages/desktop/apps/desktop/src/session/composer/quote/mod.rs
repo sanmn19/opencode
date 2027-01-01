@@ -245,6 +245,13 @@ impl QuoteHost for App {
         (!model.id.is_empty()).then_some(model)
     }
 
+    fn sync_ask_metadata(&mut self, session: &str, records: Vec<Value>) {
+        let _ = self.write_quiet(opencode_kit::client::Write::SyncAskThreads {
+            session: session.to_owned(),
+            records,
+        });
+    }
+
     fn active_directory(&self) -> String {
         self.composer_directory()
     }

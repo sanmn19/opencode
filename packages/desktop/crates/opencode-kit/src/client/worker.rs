@@ -596,6 +596,10 @@ pub(super) fn spawn_workers(server: &Server, inbox_tx: &Sender<Incoming>, wake: 
                         Write::Unarchive(session) => server.unarchive(&session),
                         Write::View { session, idle } => server.view(&session, idle),
                         Write::Metadata { session, metadata } => server.set_metadata(&session, metadata),
+                        Write::SyncAskThreads { session, records } => {
+                            let _ = server.sync_ask_threads(&session, &records);
+                            Ok(())
+                        }
                         Write::Background { session, quiet } => server.background(&session).or_else(|e| if quiet { Ok(()) } else { Err(e) }),
                         Write::Compact { session, id, model } => server.compact(&session, &id, model.as_ref()),
                         // `command.config.reload.done` and `.failed` (`composer/commands.tsx:75-82`).
