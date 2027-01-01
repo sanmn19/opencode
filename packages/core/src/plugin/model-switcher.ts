@@ -222,8 +222,6 @@ export const Plugin = define({
         ),
       { discard: true },
     )
-    if (snapshots.size === 0) return
-
     yield* ctx.provider.transform((providers) => {
       for (const candidate of candidates) {
         const snapshot = snapshots.get(candidate.providerID)

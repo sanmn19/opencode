@@ -238,6 +238,13 @@ impl QuoteHost for App {
         }
     }
 
+    fn quote_model(&self) -> Option<opencode_kit::model::ModelRef> {
+        use crate::pickers::PickerHost as _;
+        self.quote_session()?;
+        let model = self.selection().model;
+        (!model.id.is_empty()).then_some(model)
+    }
+
     fn active_directory(&self) -> String {
         self.composer_directory()
     }
