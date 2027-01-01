@@ -308,6 +308,9 @@ pub enum Write {
     View { session: String, idle: i64 },
     /// Replaces a session's `metadata` (`PATCH /api/session/:id`).
     Metadata { session: String, metadata: Value },
+    /// Merges desktop Ask records into a session's shared `miniAgentThreads` metadata while
+    /// preserving other metadata keys, then PATCHes `metadata`. Failures are quiet.
+    SyncAskThreads { session: String, records: Vec<Value> },
     /// Moves the session's blocking shells and subagents to the background (`POST …/background`).
     /// `quiet` drops a failure rather than reporting it, as a steer's move does.
     Background { session: String, quiet: bool },
@@ -391,7 +394,7 @@ impl Write {
             | Self::StartAs { session, .. } | Self::Cancel { session, .. }
             | Self::Deliver { session, .. } | Self::Shell { session, .. }
             | Self::Rename { session, .. } | Self::View { session, .. }
-            | Self::Metadata { session, .. } | Self::Background { session, .. }
+            | Self::Metadata { session, .. } | Self::SyncAskThreads { session, .. } | Self::Background { session, .. }
             | Self::Compact { session, .. }
             | Self::RevertStage { session, .. } | Self::SendFromRevert { session, .. }
             | Self::TakeBack { session, .. }

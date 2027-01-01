@@ -160,6 +160,11 @@ pub trait QuoteHost: opencode_kernel::AppEnv {
         None
     }
 
+    /// Publishes Ask thread metadata records to `session`'s shared server metadata
+    /// (`miniAgentThreads`) so other clients such as Mobile can import the same threads.
+    fn sync_ask_metadata(&mut self, _session: &str, _records: Vec<serde_json::Value>) {}
+
+
     /// Active workspace directory for `@` file path searches.
     fn active_directory(&self) -> String {
         String::new()

@@ -95,6 +95,104 @@ fn encode_layout(l: &Layout) -> Value {
     })
 }
 
+/// Session ids (`ses_...`) embedded in a rendered widget path, in path order.
+fn session_ids(text: &str) -> impl Iterator<Item = &str> {
+    text.match_indices("ses_").filter_map(|(idx, _)| {
+        let rest = &text[idx..];
+        let len = rest
+            .char_indices()
+            .skip(4)
+            .find(|(_, c)| !c.is_ascii_alphanumeric())
+            .map_or(rest.len(), |(at, _)| at);
+        (len > 4).then_some(&rest[..len])
+    })
+}
+
+/// A panel quote belongs to the side-chat session embedded in its rendered path rather than the
+/// main session its thread list is stored under; timeline quotes stay on the stored session.
+fn thread_target<'a>(stored: &'a str, thread: &'a Thread) -> &'a str {
+    if thread.anchor.as_ref().is_some_and(|a| a.panel) {
+        if let Some(anchor) = &thread.anchor
+            && let Some(id) = session_ids(&anchor.path).find(|id| *id != stored)
+        {
+            return id;
+        }
+        for mark in &thread.marks {
+            if let Some(id) = session_ids(&mark.path).find(|id| *id != stored) {
+                return id;
+            }
+        }
+    }
+    stored
+}
+
+/// The visible text a Mobile highlight resolves against: bidi controls dropped, whitespace
+/// collapsed, and desktop's inline-code padding before punctuation removed.
+fn normalize_mark(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut pending_space = false;
+    for ch in text.chars() {
+        if matches!(
+            ch,
+            '\u{200e}' | '\u{200f}' | '\u{202a}' | '\u{202b}' | '\u{202c}' | '\u{202d}' | '\u{202e}' | '\u{2066}' | '\u{2067}' | '\u{2068}' | '\u{2069}'
+        ) {
+            continue;
+        }
+        let ch = if matches!(ch, '\u{202f}' | '\u{00a0}') { ' ' } else { ch };
+        if ch.is_whitespace() {
+            pending_space = !out.is_empty();
+            continue;
+        }
+        if pending_space {
+            if !matches!(ch, ':' | ';' | ',' | '.' | ')') && !out.ends_with(' ') {
+                out.push(' ');
+            }
+            pending_space = false;
+        }
+        out.push(ch);
+    }
+    out.trim_end().to_owned()
+}
+
+/// One shared-metadata record matching Mobile's `miniAgentThreads` contract.
+fn metadata_record(thread: &Thread) -> Value {
+    let mut marks: Vec<Value> = Vec::new();
+    let mut seen = HashSet::new();
+    for mark in &thread.marks {
+        let cleaned = normalize_mark(&mark.text);
+        if !cleaned.is_empty() && seen.insert(cleaned.clone()) {
+            marks.push(Value::String(cleaned));
+        }
+    }
+    let messages: Vec<Value> = thread.messages.iter().map(|m| json!({ "role": m.role.as_str(), "text": m.text })).collect();
+    json!({
+        "sourceKey": format!("desktop:{}:{}", thread.id, thread.created),
+        "quote": thread.quote,
+        "askSessionId": thread.session_id,
+        "createdAt": thread.created,
+        "messages": messages,
+        "marks": marks,
+    })
+}
+
+/// Shared-metadata records grouped by the session each quote actually lives on.
+fn metadata_groups(stored: &str, list: &[Thread]) -> Vec<(String, Vec<Value>)> {
+    let mut groups: Vec<(String, Vec<Value>)> = Vec::new();
+    for thread in list {
+        if thread.messages.is_empty() {
+            continue;
+        }
+        let target = thread_target(stored, thread);
+        let record = metadata_record(thread);
+        if let Some((_, records)) = groups.iter_mut().find(|(session, _)| session == target) {
+            records.push(record);
+        } else {
+            groups.push((target.to_owned(), vec![record]));
+        }
+    }
+    groups
+}
+
 fn decode_layout(v: &Value) -> Layout {
     let pos = v.get("pos").and_then(Value::as_array).and_then(|a| {
         let x = num_f32(a.first()?)?;
@@ -227,43 +325,73 @@ pub fn poll(host: &mut dyn QuoteHost) -> bool {
             host.quotes_mut().ask.saved.phase = Phase::Reading(slot);
         }
         Action::Land(lists) => {
-            let ask = &mut host.quotes_mut().ask;
-            for (sid, loaded) in lists {
-                let list = ask.threads.entry(sid).or_default();
-                for mut t in loaded {
-                    if ask.next_id < t.id {
-                        ask.next_id = t.id;
+            let mut syncs: Vec<(String, Vec<Value>)> = Vec::new();
+            {
+                let ask = &mut host.quotes_mut().ask;
+                for (sid, loaded) in lists {
+                    {
+                        let list = ask.threads.entry(sid.clone()).or_default();
+                        for mut t in loaded {
+                            if ask.next_id < t.id {
+                                ask.next_id = t.id;
+                            }
+                            if list.iter().any(|x| x.id == t.id) {
+                                ask.next_id = ask.next_id.saturating_add(1);
+                                t.id = ask.next_id;
+                            }
+                            list.push(t);
+                        }
+                        list.sort_by_key(|t| t.created.max(t.id as i64));
                     }
-                    if list.iter().any(|x| x.id == t.id) {
-                        ask.next_id = ask.next_id.saturating_add(1);
-                        t.id = ask.next_id;
+                    if let Some(list) = ask.threads.get(&sid) {
+                        for (target, records) in metadata_groups(&sid, list) {
+                            if let Some((_, existing)) = syncs.iter_mut().find(|(session, _)| *session == target) {
+                                existing.extend(records);
+                            } else {
+                                syncs.push((target, records));
+                            }
+                        }
                     }
-                    list.push(t);
                 }
-                list.sort_by_key(|t| t.created.max(t.id as i64));
+                ask.saved.phase = Phase::Read;
             }
-            ask.saved.phase = Phase::Read;
+            for (target, records) in syncs {
+                host.sync_ask_metadata(&target, records);
+            }
             landed = true;
         }
         Action::None => {}
     }
     let should_flush = matches!(host.quotes().ask.saved.phase, Phase::Read) && !host.quotes().ask.saved.dirty.is_empty();
     if should_flush {
-        let writes: Vec<(String, Option<Value>)> = {
+        let (writes, syncs) = {
             let ask = &mut host.quotes_mut().ask;
-            std::mem::take(&mut ask.saved.dirty)
-                .into_iter()
-                .map(|sid| {
-                    let payload = ask.threads.get(&sid).filter(|l| !l.is_empty()).map(|l| encode(l));
-                    (sid, payload)
-                })
-                .collect()
+            let dirty = std::mem::take(&mut ask.saved.dirty);
+            let mut writes: Vec<(String, Option<Value>)> = Vec::with_capacity(dirty.len());
+            let mut syncs: Vec<(String, Vec<Value>)> = Vec::new();
+            for sid in dirty {
+                let list = ask.threads.get(&sid).filter(|l| !l.is_empty());
+                writes.push((sid.clone(), list.map(|l| encode(l))));
+                if let Some(list) = list {
+                    for (target, records) in metadata_groups(&sid, list) {
+                        if let Some((_, existing)) = syncs.iter_mut().find(|(session, _)| *session == target) {
+                            existing.extend(records);
+                        } else {
+                            syncs.push((target, records));
+                        }
+                    }
+                }
+            }
+            (writes, syncs)
         };
         for (sid, payload) in writes {
             match payload {
                 Some(val) => host.save_asks_json(NAMESPACE, &key(&sid), &val),
                 None => host.delete_saved_asks(NAMESPACE, &key(&sid)),
             }
+        }
+        for (target, records) in syncs {
+            host.sync_ask_metadata(&target, records);
         }
     }
     landed
