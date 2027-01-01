@@ -154,6 +154,12 @@ pub trait QuoteHost: opencode_kernel::AppEnv {
         None
     }
 
+    /// The model currently selected in the routed session's composer picker, including a pick
+    /// that has not been sent to the server yet. Ask threads follow it on creation and each turn.
+    fn quote_model(&self) -> Option<opencode_kit::model::ModelRef> {
+        None
+    }
+
     /// Active workspace directory for `@` file path searches.
     fn active_directory(&self) -> String {
         String::new()

@@ -67,9 +67,11 @@ impl Server {
     }
 
     /// Creates a hidden side-chat child session for an Ask thread (`POST /api/session`).
-    /// The child inherits the parent's metadata, agent, and model; `sidechat` gives it the
-    /// parent conversation as context, and `askThread` hides it from the app's side-chat lists.
-    pub fn create_ask_session(&self, parent: &str, title: &str) -> Result<String, WireError> {
+    /// The child inherits the parent's metadata and agent; `sidechat` gives it the parent
+    /// conversation as context, and `askThread` hides it from the app's side-chat lists. `model`
+    /// is the main composer's current pick (including a pending pick not yet sent to the main
+    /// session); without one it falls back to the parent session's stored model.
+    pub fn create_ask_session(&self, parent: &str, title: &str, model: Option<&ModelRef>) -> Result<String, WireError> {
         let parent_path = format!("/api/session/{}", encode_component(parent));
         let v = self.get(&parent_path)?;
         let info = v.get("data").unwrap_or(&v);
@@ -84,7 +86,13 @@ impl Server {
         if let Some(agent) = info.get("agent").and_then(Value::as_str).filter(|s| !s.is_empty()) {
             body["agent"] = Value::String(agent.to_owned());
         }
-        if let Some(model) = info.get("model").filter(|m| m.is_object()) {
+        if let Some(m) = model.filter(|m| !m.id.is_empty()) {
+            let mut v = serde_json::json!({ "id": m.id, "providerID": m.provider });
+            if !m.variant.is_empty() && m.variant != "default" {
+                v["variant"] = m.variant.clone().into();
+            }
+            body["model"] = v;
+        } else if let Some(model) = info.get("model").filter(|m| m.is_object()) {
             body["model"] = model.clone();
         }
         let path = "/api/session";
@@ -100,8 +108,12 @@ impl Server {
     /// Sends one Ask question to a hidden agent session and returns all assistant text once its
     /// turn settles (`POST /api/session/:id/prompt`, then reads the message log until the idle
     /// marker after the prompt). The normal agent loop executes tool calls, including
-    /// `agent_lookup` and `agent_message`.
-    pub fn run_ask_turn(&self, session: &str, prompt: &str) -> Result<String, WireError> {
+    /// `agent_lookup` and `agent_message`. `model` is the main composer's current pick; the child
+    /// session switches to it before the prompt so follow-ups follow the main picker.
+    pub fn run_ask_turn(&self, session: &str, prompt: &str, model: Option<&ModelRef>) -> Result<String, WireError> {
+        if let Some(m) = model.filter(|m| !m.id.is_empty()) {
+            self.switch_model(session, m)?;
+        }
         const POLL: Duration = Duration::from_millis(300);
         const MAX_POLLS: usize = 2000;
         let prompt_path = format!("/api/session/{}/prompt", encode_component(session));
@@ -163,9 +175,17 @@ impl Server {
                 return Ok(text);
             }
             let outcome = idle.get("outcome").and_then(Value::as_str).unwrap_or("");
-            let message = match outcome {
-                "" => "The mini agent finished without a text reply.".to_owned(),
-                other => format!("The mini agent stopped ({other}) without a text reply."),
+            let detail = idle
+                .get("error")
+                .and_then(|e| e.get("message").or_else(|| e.get("type")))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let message = match detail {
+                Some(detail) if outcome.is_empty() || outcome == "failed" => detail.to_owned(),
+                Some(detail) => format!("The mini agent stopped ({outcome}): {detail}"),
+                None if outcome.is_empty() => "The mini agent finished without a text reply.".to_owned(),
+                None => format!("The mini agent stopped ({outcome}) without a text reply."),
             };
             return Err(WireError::new("POST", &prompt_path, WireKind::Other(message)));
         }

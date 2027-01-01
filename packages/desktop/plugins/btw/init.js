@@ -31,6 +31,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const Layout = ctx.GetService("Layout");
     const Theme = ctx.GetService("Theme");
     const Toast = ctx.GetService("Toast");
+    const Composer = ctx.GetService("Composer");
     const Store = ctx.GetService("Store");
     const compose = Store.SessionValue("compose", { quote: "", draft: "" });
     // Single-side-chat builds keyed the panel as `btw:main` and kept the sidechat id here.
@@ -158,6 +159,29 @@ module.exports = plugin.defineWindow((ctx) => {
         return t === "" ? quoted : `${quoted}\n\n${t}`;
     }
 
+    // The main session's composer pick when that session is the routed one (including a pick not
+    // yet sent to the server), else the model stored on the main session.
+    function mainModel(main) {
+        if (!main) return null;
+        const routed = Sessions.Routed();
+        if (routed && routed.id === main.id) {
+            const cm = Composer.Model();
+            if (cm && cm.providerId && cm.modelId) {
+                return { providerID: cm.providerId, id: cm.modelId, variant: cm.variant || "" };
+            }
+        }
+        if (main.modelId && main.modelId !== "") {
+            return { providerID: main.providerId || "", id: main.modelId, variant: main.variant || "" };
+        }
+        return null;
+    }
+
+    function modelBody(model) {
+        const body = { providerID: model.providerID || "", id: model.id };
+        if (model.variant && model.variant !== "default") body.variant = model.variant;
+        return body;
+    }
+
     function panelInstanceFor(mainId, sidechatId) {
         const stored = Layout.StoredPanels(mainId);
         if (stored.includes(`btw:${sidechatId}`)) return sidechatId;
@@ -216,15 +240,8 @@ module.exports = plugin.defineWindow((ctx) => {
             metadata: { ...inheritedMetadata, [SIDECHAT_METADATA]: true },
         };
         if (main.agent) body.agent = main.agent;
-        if (main.modelId && main.modelId !== "") {
-            body.model = {
-                providerID: main.providerId || "",
-                id: main.modelId,
-            };
-            if (main.variant && main.variant !== "" && main.variant !== "default") {
-                body.model.variant = main.variant;
-            }
-        }
+        const model = mainModel(main);
+        if (model) body.model = modelBody(model);
         const res = await Server.RequestAsync("POST", "/api/session", body);
         if (!res.ok) {
             throw new Error((res.error || I18n.T("requestFailed")).trim());
@@ -295,6 +312,19 @@ module.exports = plugin.defineWindow((ctx) => {
     }
 
     async function sendQuestion(sidechatId, question) {
+        const side = Sessions.Get(sidechatId);
+        const main = side ? mainOf(side) : null;
+        const model = mainModel(main);
+        if (model) {
+            const switched = await Server.RequestAsync(
+                "POST",
+                `/api/session/${Server.EncodeUri(sidechatId)}/model`,
+                { model: modelBody(model) },
+            );
+            if (!switched.ok) {
+                throw new Error((switched.error || I18n.T("requestFailed")).trim());
+            }
+        }
         const res = await Server.RequestAsync(
             "POST",
             `/api/session/${Server.EncodeUri(sidechatId)}/prompt`,

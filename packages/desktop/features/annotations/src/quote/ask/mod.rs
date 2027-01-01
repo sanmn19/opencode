@@ -593,7 +593,8 @@ pub(crate) fn submit(host: &mut dyn QuoteHost, tx: &mut Tx) -> bool {
             }
             let prompt = build_prompt(&quote, &history, &question, child.is_some(), follow_quote.as_deref());
             let title = ask_title(&quote);
-            run_ask(host, id, attempt, &session, child, prompt, title);
+            let model = host.quote_model();
+            run_ask(host, id, attempt, &session, child, prompt, title, model);
             tx.scroll_to_bottom(format!("ask-chat-scroll-{id}"));
             tx.instant();
             true
@@ -646,7 +647,8 @@ fn start_new(
         ask.drag = BoxDrag::Idle;
         id
     };
-    run_ask(host, id, attempt, &session, None, prompt, title);
+    let model = host.quote_model();
+    run_ask(host, id, attempt, &session, None, prompt, title, model);
     if !session_view::style::touch_controls() {
         host.set_composer_focused(false);
     }
@@ -654,7 +656,16 @@ fn start_new(
     true
 }
 
-fn run_ask(host: &mut dyn QuoteHost, thread_id: u64, attempt: Attempt, parent: &str, child: Option<String>, prompt: String, title: String) {
+fn run_ask(
+    host: &mut dyn QuoteHost,
+    thread_id: u64,
+    attempt: Attempt,
+    parent: &str,
+    child: Option<String>,
+    prompt: String,
+    title: String,
+    model: Option<opencode_kit::model::ModelRef>,
+) {
     let server = host.live_server();
     let parent = parent.to_owned();
     let waker = host.quotes().ask.waker.clone();
@@ -670,7 +681,7 @@ fn run_ask(host: &mut dyn QuoteHost, thread_id: u64, attempt: Attempt, parent: &
             Some(server) => {
                 let id = match child.clone() {
                     Some(id) => Some(id),
-                    None => match server.create_ask_session(&parent, &title) {
+                    None => match server.create_ask_session(&parent, &title, model.as_ref()) {
                         Ok(id) => {
                             child = Some(id.clone());
                             Some(id)
@@ -679,7 +690,7 @@ fn run_ask(host: &mut dyn QuoteHost, thread_id: u64, attempt: Attempt, parent: &
                     },
                 };
                 match id {
-                    Some(id) => server.run_ask_turn(&id, &prompt).map_err(|e| e.to_string()),
+                    Some(id) => server.run_ask_turn(&id, &prompt, model.as_ref()).map_err(|e| e.to_string()),
                     None => Err("No mini agent session.".to_owned()),
                 }
             }
